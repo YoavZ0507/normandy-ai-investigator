@@ -1,0 +1,22 @@
+[
+  {
+    "question_id": "Q01",
+    "category": "direct",
+    "question": "מי פיקד על הקורפוס האמריקאי השביעי במהלך כיבוש שרבור?"
+  },
+  {
+    "question_id": "Q04",
+    "category": "multi_document",
+    "question": "מי פיקד על הדיוויזיה האמריקאית שהרגימנט ה־314 שלה תקף את Fort du Roule בשרבור?"
+  },
+  {
+    "question_id": "Q07",
+    "category": "unclear_conflicting",
+    "question": "האם מבצע Charnwood הביא לכיבוש מלא של העיר קאן?"
+  },
+  {
+    "question_id": "Q12",
+    "category": "missing",
+    "question": "כמה פגזים ירה הצי האמריקאי במהלך ההפגזה על Fort du Roule ב־25 ביוני?"
+  }
+]

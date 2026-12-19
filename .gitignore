@@ -1,0 +1,8 @@
+/docs/REQUIREMENTS.md
+
+# Local API credentials
+.env
+
+# Local search cache and Python bytecode
+/data/candidates/
+__pycache__/
