@@ -3,10 +3,45 @@
 import io
 import json
 import unittest
+from copy import deepcopy
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from investigator import embeddings
+
+
+class PassageEmbeddingTests(unittest.TestCase):
+    def setUp(self):
+        self.passages = [
+            {"passage_id": "doc_001_p001", "title": "Battle of Cherbourg", "text": "The VII Corps advanced."},
+            {"passage_id": "doc_002_p001", "title": "Order of Battle", "text": "Collins commanded VII Corps."},
+        ]
+
+    def test_embed_passages_formats_document_inputs(self):
+        with patch.object(embeddings, "_request_embeddings", return_value=[]) as request:
+            embeddings.embed_passages(self.passages)
+
+        request.assert_called_once_with([
+            "title: Battle of Cherbourg | text: The VII Corps advanced.",
+            "title: Order of Battle | text: Collins commanded VII Corps.",
+        ])
+
+    def test_embed_passages_preserves_vector_order(self):
+        vectors = [[1.0, 0.0], [0.0, 1.0]]
+        with patch.object(embeddings, "_request_embeddings", return_value=vectors):
+            self.assertEqual(embeddings.embed_passages(self.passages), vectors)
+
+    def test_embed_passages_handles_empty_input(self):
+        with patch.object(embeddings, "_request_embeddings") as request:
+            self.assertEqual(embeddings.embed_passages([]), [])
+        request.assert_not_called()
+
+    def test_embed_passages_preserves_original_passages(self):
+        original = deepcopy(self.passages)
+        with patch.object(embeddings, "_request_embeddings", return_value=[]):
+            embeddings.embed_passages(self.passages)
+
+        self.assertEqual(self.passages, original)
 
 
 class EmbeddingRequestTests(unittest.TestCase):

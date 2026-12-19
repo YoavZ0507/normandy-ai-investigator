@@ -15,6 +15,18 @@ REQUEST_TIMEOUT_SECONDS = 60
 logger = logging.getLogger(__name__)
 
 
+def embed_passages(passages: list[dict[str, str]]) -> list[list[float]]:
+    """Embed passages in their original order using the document prefix."""
+    if not passages:
+        return []
+
+    texts = [
+        f"title: {passage['title']} | text: {passage['text']}"
+        for passage in passages
+    ]
+    return _request_embeddings(texts)
+
+
 def _request_embeddings(texts: list[str]) -> list[list[float]]:
     """Return one validated embedding per input text, in input order."""
     if not texts:
