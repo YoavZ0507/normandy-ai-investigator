@@ -30,7 +30,8 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 ### P3 — Evaluation Questions
 - [x] **3.1** Write questions (M1-04). Store eight questions with IDs in `data/evaluation/questions.json`, two from each category — direct, multi-document, partial or conflicting information, and missing answers. Verify the count per category.
   - Stored 8 evaluation questions and 4 development questions in separate question files, without answers or evidence references.
-- [ ] **3.2** Write expected answers (M1-06). Store an expected answer for each evaluation question in a separate evaluation file, linked by question_id only. State what cannot be established. Verify every claim against its source and document disagreements.
+- [x] **3.2** Write expected answers (M1-06). Store an expected answer for each evaluation question in a separate evaluation file, linked by question_id only. State what cannot be established. Verify every claim against its source and document disagreements.
+  - Stored 8 expected answers in `data/evaluation/expected_answers.json`, linked by question_id only. Checked them against the local collection and explicitly stated unsupported details.
 - [ ] **3.3** Separate datasets (M1-09, M1-10). Prepare different questions in `data/development/`. Verify that they do not overlap with evaluation questions. Only the documents directory may feed the search indexes. Keep expected answers outside model prompts.
 
 ### P4 — Validation
