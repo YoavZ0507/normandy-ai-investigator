@@ -6,3 +6,4 @@
 # Local search cache and Python bytecode
 /data/candidates/
 __pycache__/
+.venv/
