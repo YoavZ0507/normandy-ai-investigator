@@ -1,7 +1,7 @@
 """Split source documents into passages with stable IDs and metadata."""
 
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 
 def chunk_document(
@@ -10,6 +10,11 @@ def chunk_document(
     overlap: int = 40,
 ) -> list[dict[str, str]]:
     """Return ordered passages for the given document."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than zero")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be nonnegative and smaller than chunk_size")
+
     text = document["text"]
     words = list(re.finditer(r"\S+", text))
     paragraph_break = re.compile(r"\r?\n[ \t]*\r?\n")
@@ -19,6 +24,15 @@ def chunk_document(
         if paragraph_break.search(text[words[position - 1].end():words[position].start()])
     ]
     paragraph_ends.append(len(words))
+
+    word_starts = [word.start() for word in words]
+    table_rows = {
+        bisect_left(word_starts, row.start()): bisect_left(word_starts, row.end())
+        for row in re.finditer(
+            r"^[ \t]*(?:>[ \t]*)*\|[^\r\n]*\|[ \t]*\r?$", text, flags=re.MULTILINE
+        )
+    }
+    table_boundaries = sorted(set(table_rows) | set(table_rows.values()))
 
     chunks: list[str] = []
     previous_start = 0
@@ -36,14 +50,26 @@ def chunk_document(
             if next_paragraph_end - next_word <= chunk_size:
                 chunk_start = max(chunk_start, next_paragraph_end - chunk_size)
 
+        if next_word in table_rows and table_rows[next_word] - next_word <= chunk_size:
+            chunk_start = max(chunk_start, table_rows[next_word] - chunk_size)
+
+        # Avoid beginning overlap in the middle of a previously covered table row.
+        for row_start, row_end in table_rows.items():
+            if row_start < chunk_start < row_end <= next_word:
+                chunk_start = row_end
+                break
+
         limit = min(chunk_start + chunk_size, len(words))
         boundary = bisect_right(paragraph_ends, limit) - 1
 
-        # Prefer a paragraph boundary, otherwise split an oversized paragraph.
+        # Prefer a paragraph boundary, then a complete table row, then a word boundary.
         if boundary >= 0 and paragraph_ends[boundary] > next_word:
             chunk_end = paragraph_ends[boundary]
         else:
             chunk_end = limit
+            table_boundary = bisect_right(table_boundaries, limit) - 1
+            if table_boundary >= 0 and table_boundaries[table_boundary] > next_word:
+                chunk_end = table_boundaries[table_boundary]
 
         if chunk_end <= next_word:
             break
