@@ -88,3 +88,44 @@ class ChunkDocumentTests(unittest.TestCase):
                 "has four.\n\nSecond paragraph has four.",
             ],
         )
+
+    def test_rejects_nonpositive_chunk_size(self):
+        """Zero and negative chunk sizes are invalid."""
+        for chunk_size in (0, -1):
+            with self.subTest(chunk_size=chunk_size):
+                with self.assertRaises(ValueError):
+                    chunk_document(self.document, chunk_size=chunk_size, overlap=0)
+
+    def test_rejects_negative_overlap(self):
+        """Overlap cannot contain a negative number of words."""
+        with self.assertRaises(ValueError):
+            chunk_document(self.document, chunk_size=5, overlap=-1)
+
+    def test_rejects_overlap_at_least_as_large_as_chunk_size(self):
+        """An overlap at or above the chunk size prevents forward progress."""
+        for overlap in (5, 6):
+            with self.subTest(overlap=overlap):
+                with self.assertRaises(ValueError):
+                    chunk_document(self.document, chunk_size=5, overlap=overlap)
+
+    def test_returns_no_passages_for_empty_document(self):
+        """An empty document contains no retrievable passages."""
+        document = {**self.document, "text": ""}
+
+        self.assertEqual(chunk_document(document), [])
+
+    def test_returns_no_passages_for_whitespace_only_document(self):
+        """Whitespace and blank lines alone do not create a passage."""
+        document = {**self.document, "text": "   \t\n\n  "}
+
+        self.assertEqual(chunk_document(document), [])
+
+    def test_preserves_complete_table_rows_when_they_fit(self):
+        """An oversized Markdown table is split between complete rows."""
+        header = "| Unit | Commander |\n| --- | --- |"
+        rows = "| VII Corps | Collins |\n| First Army | Bradley |"
+        document = {**self.document, "text": f"{header}\n{rows}"}
+
+        passages = chunk_document(document, chunk_size=12, overlap=0)
+
+        self.assertEqual([passage["text"] for passage in passages], [header, rows])
