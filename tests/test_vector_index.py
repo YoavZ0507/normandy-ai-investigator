@@ -1,11 +1,14 @@
 """Unit tests for building a real, local FAISS index."""
 
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 import faiss
 import numpy as np
 
-from investigator.vector_index import build_index, search
+from investigator.vector_index import build_index, search, save_index
 
 
 class BuildIndexTests(unittest.TestCase):
@@ -110,3 +113,48 @@ class SearchTests(unittest.TestCase):
     def test_rejects_nonfinite_query_vector(self):
         with self.assertRaisesRegex(ValueError, "finite"):
             search(self.index, [1.0, float("nan")])
+
+
+class SaveIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.index = build_index([[3.0, 4.0], [1.0, 0.0]])
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "vector_index.faiss"
+
+    def test_creates_index_file(self):
+        save_index(self.index, self.path)
+        self.assertTrue(self.path.is_file())
+        self.assertGreater(self.path.stat().st_size, 0)
+
+    def test_creates_missing_parent_directory(self):
+        path = self.path.parent / "nested" / "index.faiss"
+        save_index(self.index, path)
+        self.assertTrue(path.is_file())
+
+    def test_saved_index_is_readable_by_faiss(self):
+        save_index(self.index, self.path)
+        restored = faiss.read_index(str(self.path))
+        self.assertIsInstance(restored, faiss.IndexFlatIP)
+
+    def test_preserves_index_contents(self):
+        save_index(self.index, self.path)
+        restored = faiss.read_index(str(self.path))
+        self.assertEqual(restored.d, self.index.d)
+        self.assertEqual(restored.ntotal, self.index.ntotal)
+        for position in range(self.index.ntotal):
+            with self.subTest(position=position):
+                np.testing.assert_array_equal(
+                    restored.reconstruct(position), self.index.reconstruct(position)
+                )
+
+    def test_failed_write_preserves_previous_index(self):
+        save_index(self.index, self.path)
+        previous_contents = self.path.read_bytes()
+
+        with patch("investigator.vector_index.faiss.write_index", side_effect=RuntimeError("Write failed")):
+            with self.assertRaisesRegex(RuntimeError, "Write failed"):
+                save_index(self.index, self.path)
+
+        self.assertEqual(self.path.read_bytes(), previous_contents)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])

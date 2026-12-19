@@ -1,6 +1,8 @@
 """Build an exact cosine-similarity vector index with FAISS."""
 
 import logging
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import faiss
 import numpy as np
@@ -40,6 +42,23 @@ def search(
         {"position": int(position), "score": float(score)}
         for position, score in zip(positions[0], scores[0])
     ]
+
+
+def save_index(index: faiss.IndexFlatIP, path: str | Path) -> None:
+    """Save a FAISS index to disk, replacing the destination after a successful write."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    with NamedTemporaryFile(dir=destination.parent, suffix=".faiss", delete=False) as file:
+        temporary_path = Path(file.name)
+
+    try:
+        faiss.write_index(index, str(temporary_path))
+        temporary_path.replace(destination)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+    logger.info("Saved FAISS index: path=%s vectors=%d", destination, index.ntotal)
 
 
 def _normalize_vectors(vectors: list[list[float]] | np.ndarray) -> np.ndarray:
