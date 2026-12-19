@@ -1,44 +1,49 @@
-# כללי עבודה לפרויקט — מטלה 3
+# Project Working Guidelines — Assignment 3
 
-הכללים חלים על כל העבודה במאגר הזה ובתיקיות המשנה שלו.
+These guidelines apply to all work in this repository and its subdirectories.
 
-## Git והרשאות
+## Language
 
-- **רק המשתמש מבצע Commit ו־Push, אלא אם ביקש במפורש מהעוזר לבצע את הפעולה.**
-- ההרשאות נפרדות. בקשה לבצע Commit אינה מתירה Push ולהפך. ההרשאה מוגבלת לפעולות ולשינויים שצוינו בבקשה.
-- אישור לתוכנית, למימוש או לסיום משימה אינו אישור לבצע Commit או Push. הכלל חל גם על סקריפטים, אוטומציות וכלים חיצוניים.
-- בסיום שינוי משמעותי, לסקור את ההבדלים ואת הקבצים החדשים, לסכם את הבדיקות ולהציע הודעת Commit. להשאיר את ביצוע ה־Commit וה־Push למשתמש כברירת מחדל.
-- לשמור על שינויים קיימים של המשתמש ולהפריד בינם לבין שינויי המשימה.
+- Write all project files in English, including documentation, requirements, roadmaps, code, comments, docstrings, tests, configuration, logs, and evaluation and development questions and answers.
+- Preserve original source text and quotations when collecting evidence. Communicate with the user in Hebrew.
 
-## תהליך עבודה
+## Git and Permissions
 
-למעקב מקומי אחר דרישות התרגיל, לקרוא את `docs/REQUIREMENTS.md` אם הוא קיים. לעדכן אותו עם קבלת הנחיות ואבני דרך חדשות ועם אימות דרישות. לשמור על מזהים קבועים, לציין מקור וראיה להשלמה ולהפריד הצעות מדרישות. הקובץ מוחרג מ־Git ואין להוסיף אותו בכוח.
+- **Only the user performs commits and pushes unless the user explicitly instructs the assistant to perform the operation.**
+- Permissions are separate. Permission to commit does not grant permission to push, and vice versa. Authorization applies to the operations and changes specified in the request.
+- Approval of a plan, implementation, or task completion does not authorize a commit or push. This rule also applies to scripts, automations, and external tools.
+- After a meaningful change, review the diff and new files, summarize the tests, and suggest a commit message. By default, leave the commit and push to the user.
+- Preserve existing user changes and keep them separate from changes made for the current task.
 
-1. לקרוא את דרישות התרגיל הרלוונטיות ולהגדיר מה ייחשב להצלחה. להבחין בין דרישות המרצה לבין הצעות הנדסיות.
-2. להסביר בעברית את השינוי המתוכנן ואת דרך הבדיקה. לפני החלטה ארכיטקטונית משמעותית, להציג חלופות ושיקולים ולתת למשתמש לבחור.
-3. לפני שימוש בכלי חדש, לעיין בתיעוד הרשמי ולהסביר מה הוא עושה ולמה הוא מתאים למשימה.
-4. לממש שינוי ממוקד אחד בכל פעם. להימנע משינויים צדדיים וממורכבות מיותרת.
-5. להריץ את הקוד ואת הבדיקות הרלוונטיות, לסקור את השינויים ולתקן תקלות שהתגלו. לדווח מה נבדק, מה נכשל ומה לא ניתן היה לבדוק.
-6. לעדכן את התיעוד הרלוונטי ולציין מה הושלם ומה הצעד הבא.
+## Workflow
 
-## קוד, בדיקות ולוגים
+For local requirements tracking, read `docs/REQUIREMENTS.md` if it exists. Update it when new instructions and milestones arrive and when requirements are verified. Preserve stable IDs, record sources and evidence of completion, and distinguish proposals from requirements. The file is ignored by Git and must not be force-added.
 
-- להעדיף Python עם רמזי טיפוסים, מודולים בעלי אחריות ברורה וממשק שורת פקודה פשוט.
-- לבדוק התנהגות רגילה, מקרי קצה ושגיאות. בתיקון באג, להוסיף בדיקת רגרסיה כשאפשר.
-- להשתמש בספריית לוגים עם חותמות זמן, רמות חומרה והקשר שמזהה את הפעולה או הריצה. לתעד שלבים מרכזיים, זמני ביצוע ושגיאות, כולל פרטי חריגה לפי הצורך. הדפסות למסך לבדן אינן מספיקות.
+1. Read the relevant exercise requirements and define success criteria. Distinguish the instructor's requirements from engineering recommendations.
+2. Explain the planned change and how it will be verified in Hebrew. Before significant architectural decisions, present alternatives and trade-offs and let the user decide.
+3. Before using a new tool, consult its official documentation and explain its purpose and suitability. Propose technologies for in-depth study and wait for the user's approval before conducting a deep dive.
+4. Implement one focused change at a time. Avoid unrelated changes and unnecessary complexity.
+5. Run the code and relevant tests, review the changes, and fix identified problems. Report what was tested, what failed, and what could not be verified.
+6. Update the relevant documentation and state what was completed and what comes next.
 
-## סודות, שירותים ותקציב
+## Code, Testing, and Logging
 
-- לטעון מפתחות ממשתני סביבה. לא לחשוף סודות בקוד, ב־Git, בתיעוד, בלוגים, בנתוני מעקב, בהגדרות IDE, בהקלטות או בקובצי הגשה.
-- מפתח OpenRouter של הקורס מיועד לתוכניות המשתמש בלבד. אין להשתמש בו להפעלת עוזר הקוד. להשתמש במפתחות חינמיים נפרדים ל־Exa ול־Langfuse.
-- לבחור שירותים עם גישה חינמית ללא כרטיס אשראי. אם נדרש כרטיס, לחפש חלופה מקומית או להפנות את השאלה למרצה.
-- לפני ניסוי שצורך מתקציב הקורס, לבדוק יתרה, מחירים ותמיכה בתכונות הנדרשות. להעריך את העלות ולקבל אישור מהמשתמש להוצאה. להשאיר יתרה למטלה 4 ולבדוק את היתרה שוב בסיום הניסוי.
-- להגביל קריאות, טוקני פלט וניסיונות חוזרים. לכלול בהערכה גם בניית גרף וקריאות של כל הסוכנים. בפיתוח להעדיף קלטים קטנים, מטמון והדמיות של שירותים חיצוניים.
+- Prefer Python with type hints, modules with clear responsibilities, and a simple command-line interface.
+- Test normal behavior, edge cases, and errors. Add a regression test for a bug fix where possible.
+- Use a logging library with timestamps, severity levels, and context identifying the operation or run. Log key stages, execution times, and errors, including exception details when needed. Console print statements alone are insufficient.
 
-## ניסויים, למידה והגשה
+## Secrets, Services, and Budget
 
-- כשנדרשת בחירת משימה, להציע בעיה שימושית ולא טריוויאלית ולהסביר אילו החלטות תכנון היא דורשת.
-- לפני ניסוי, להגדיר שאלת מחקר, מדדי הצלחה ובסיס להשוואה. לתעד את תנאי הריצה, התוצאות בפועל, הכשלים והמסקנות. להפריד בין נתוני אימון לנתוני הערכה כשנדרש.
-- בסיום אבן דרך, לבדוק עמידה בדרישות ולסכם כיצד הפתרון עובד, מה היו שיקולי התכנון ומה המגבלות שלו.
-- לקראת הגשה, לוודא שלכל תרגיל מאגר GitHub פרטי נפרד ושהחשבון `dk8827` הוזמן. הזמנה ממתינה מספיקה.
-- להכין נקודות להסבר ולהדגמה לפי הצורך. המשתמש מסביר ומקליט כל תרגיל בעצמו ובקולו. אין ליצור סרטון הגשה, קריינות מלאכותית או דיבור מסונתז.
+- Load keys from environment variables. Keep secrets out of code, Git, documentation, logs, traces, IDE settings, recordings, and submission files.
+- The course OpenRouter key is reserved for the user's programs. Do not use it to operate the coding assistant. Use separate free keys for Exa and Langfuse.
+- Choose services that offer free access without a credit card. If a card is required, find a local alternative or refer the question to the instructor.
+- Before an experiment that consumes the course budget, check the balance, pricing, and required feature support. Estimate the cost and obtain the user's approval for the expenditure. Retain enough balance for Assignment 4 and check the balance again after the experiment.
+- Limit calls, output tokens, and retries. Include graph construction and calls from all agents in the estimate. Prefer small inputs, caching, and mocks of external services during development.
+
+## Experiments, Learning, and Submission
+
+- When choosing a task, propose a useful, non-trivial problem and explain the design decisions it requires.
+- Before an experiment, define a research question, success metrics, and a comparison baseline. Document run conditions, actual results, failures, and conclusions. Separate training and evaluation data where required.
+- At the end of each milestone, verify compliance with the requirements and summarize how the solution works, its design considerations, and its limitations.
+- Before submission, verify that each exercise has a separate private GitHub repository and that the account `dk8827` has been invited. A pending invitation is sufficient.
+- Prepare explanation and demonstration notes as needed. The user explains and records each exercise personally in their own voice. AI-generated submission videos, AI narration, and synthesized speech are prohibited.

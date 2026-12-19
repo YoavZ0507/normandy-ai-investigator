@@ -2,41 +2,41 @@
   {
     "question_id": "Q02",
     "category": "direct",
-    "question": "אילו שלוש דיוויזיות השתתפו במתקפה על קאן במסגרת Operation Charnwood?"
+    "question": "Which three divisions participated in the attack on Caen during Operation Charnwood?"
   },
   {
     "question_id": "Q03",
     "category": "direct",
-    "question": "מה הייתה מטרת מתקפת הנגד הגרמנית במורטן באוגוסט 1944?"
+    "question": "What was the objective of the German counterattack at Mortain in August 1944?"
   },
   {
     "question_id": "Q05",
     "category": "multi_document",
-    "question": "מה הייתה שרשרת הפיקוד, מרמת הארמייה ועד מפקד הרגימנט המוצנח ששחרר את Sainte-Mère-Église?"
+    "question": "What was the chain of command from the army level down to the commander of the parachute infantry regiment that liberated Sainte-Mère-Église?"
   },
   {
     "question_id": "Q06",
     "category": "multi_document",
-    "question": "מי היו המפקדים ברמת הארמייה, הקורפוס והדיוויזיה בשרשרת הפיקוד של הדיוויזיה הפולנית שלחמה ב־Mont Ormel?"
+    "question": "Who were the commanders at the army, corps, and division levels in the chain of command of the Polish division that fought at Mont Ormel?"
   },
   {
     "question_id": "Q08",
     "category": "unclear_conflicting",
-    "question": "האם מטרת המתקפות של מונטגומרי סביב קאן הייתה פריצה קרקעית או ריתוק כוחות השריון הגרמניים?"
+    "question": "Were Montgomery's offensives around Caen intended to achieve a ground breakout or to tie down German armored forces?"
   },
   {
     "question_id": "Q09",
     "category": "unclear_conflicting",
-    "question": "מי החליף את Fritz Witt בפיקוד על דיוויזיית השריון ה־12 של ה־SS, ובאיזה תאריך מדויק התרחש חילוף הפיקוד?"
+    "question": "Who succeeded Fritz Witt as commander of the 12th SS Panzer Division, and on what exact date did the change of command take place?"
   },
   {
     "question_id": "Q10",
     "category": "missing",
-    "question": "מה הייתה צריכת הדלק של דיוויזיית Panzer Lehr ביום הראשון של מבצע Cobra?"
+    "question": "What was the fuel consumption of the Panzer Lehr Division on the first day of Operation Cobra?"
   },
   {
     "question_id": "Q11",
     "category": "missing",
-    "question": "באיזה דגם של מכשיר קשר השתמשו תצפיתני הארטילריה האמריקאים במהלך ההגנה על Hill 314?"
+    "question": "What model of radio did the American artillery observers use during the defense of Hill 314?"
   }
 ]
