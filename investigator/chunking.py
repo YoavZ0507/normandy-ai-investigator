@@ -1,6 +1,7 @@
 """Split source documents into passages with stable IDs and metadata."""
 
 import re
+from bisect import bisect_right
 
 
 def chunk_document(
@@ -10,29 +11,46 @@ def chunk_document(
 ) -> list[dict[str, str]]:
     """Return ordered passages for the given document."""
     text = document["text"]
-    paragraphs = re.finditer(
-        r"\S.*?(?=\r?\n[ \t]*\r?\n|\Z)", text, flags=re.DOTALL
-    )
+    words = list(re.finditer(r"\S+", text))
+    paragraph_break = re.compile(r"\r?\n[ \t]*\r?\n")
+    paragraph_ends = [
+        position
+        for position in range(1, len(words))
+        if paragraph_break.search(text[words[position - 1].end():words[position].start()])
+    ]
+    paragraph_ends.append(len(words))
+
     chunks: list[str] = []
-    chunk_start = 0
-    chunk_end = 0
-    word_count = 0
+    previous_start = 0
+    next_word = 0
 
-    for paragraph in paragraphs:
-        paragraph_size = len(paragraph.group().split())
+    while next_word < len(words):
+        overlap_size = max(
+            0, min(overlap, next_word - previous_start, chunk_size - 1)
+        )
+        chunk_start = next_word - overlap_size
 
-        if word_count and word_count + paragraph_size > chunk_size:
-            chunks.append(text[chunk_start:chunk_end])
-            word_count = 0
+        # Keep the next paragraph intact when it fits by reducing the overlap.
+        if next_word in paragraph_ends:
+            next_paragraph_end = paragraph_ends[bisect_right(paragraph_ends, next_word)]
+            if next_paragraph_end - next_word <= chunk_size:
+                chunk_start = max(chunk_start, next_paragraph_end - chunk_size)
 
-        if word_count == 0:
-            chunk_start = paragraph.start()
+        limit = min(chunk_start + chunk_size, len(words))
+        boundary = bisect_right(paragraph_ends, limit) - 1
 
-        chunk_end = paragraph.end()
-        word_count += paragraph_size
+        # Prefer a paragraph boundary, otherwise split an oversized paragraph.
+        if boundary >= 0 and paragraph_ends[boundary] > next_word:
+            chunk_end = paragraph_ends[boundary]
+        else:
+            chunk_end = limit
 
-    if word_count:
-        chunks.append(text[chunk_start:chunk_end])
+        if chunk_end <= next_word:
+            break
+
+        chunks.append(text[words[chunk_start].start():words[chunk_end - 1].end()])
+        previous_start = chunk_start
+        next_word = chunk_end
 
     return [
         {
