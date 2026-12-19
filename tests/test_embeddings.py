@@ -44,6 +44,31 @@ class PassageEmbeddingTests(unittest.TestCase):
         self.assertEqual(self.passages, original)
 
 
+class QueryEmbeddingTests(unittest.TestCase):
+    def setUp(self):
+        self.vector = [1.0] + [0.0] * 767
+
+    def test_embed_query_formats_question(self):
+        with patch.object(embeddings, "_request_embeddings", return_value=[self.vector]) as request:
+            embeddings.embed_query("Who commanded the VII Corps?")
+
+        request.assert_called_once_with([
+            "task: question answering | query: Who commanded the VII Corps?"
+        ])
+
+    def test_embed_query_returns_single_vector(self):
+        with patch.object(embeddings, "_request_embeddings", return_value=[self.vector]):
+            self.assertEqual(embeddings.embed_query("Example question?"), self.vector)
+
+    def test_embed_query_rejects_empty_question(self):
+        with patch.object(embeddings, "_request_embeddings") as request:
+            for question in ("", "  \n\t "):
+                with self.subTest(question=question):
+                    with self.assertRaisesRegex(ValueError, "question must not be empty"):
+                        embeddings.embed_query(question)
+            request.assert_not_called()
+
+
 class EmbeddingRequestTests(unittest.TestCase):
     def setUp(self):
         self.first_vector = [1.0] + [0.0] * 767

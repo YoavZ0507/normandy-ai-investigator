@@ -27,6 +27,15 @@ def embed_passages(passages: list[dict[str, str]]) -> list[list[float]]:
     return _request_embeddings(texts)
 
 
+def embed_query(question: str) -> list[float]:
+    """Embed a nonempty question using the question-answering task prefix."""
+    if not question.strip():
+        raise ValueError("question must not be empty")
+
+    text = f"task: question answering | query: {question.strip()}"
+    return _request_embeddings([text])[0]
+
+
 def _request_embeddings(texts: list[str]) -> list[list[float]]:
     """Return one validated embedding per input text, in input order."""
     if not texts:
