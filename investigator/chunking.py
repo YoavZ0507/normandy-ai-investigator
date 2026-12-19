@@ -10,13 +10,34 @@ def chunk_document(
     overlap: int = 40,
 ) -> list[dict[str, str]]:
     """Return ordered passages for the given document."""
+    _validate_parameters(chunk_size, overlap)
+    chunks = _split_text(document["text"], chunk_size, overlap)
+
+    return [
+        {
+            "document_id": document["document_id"],
+            "title": document["title"],
+            "source_url": document["source_url"],
+            "retrieved_at": document["retrieved_at"],
+            "passage_id": f"{document['document_id']}_p{number:03d}",
+            "text": chunk,
+        }
+        for number, chunk in enumerate(chunks, start=1)
+    ]
+
+
+def _validate_parameters(chunk_size: int, overlap: int) -> None:
+    """Require a positive chunk size and an overlap that permits progress."""
     if chunk_size <= 0:
         raise ValueError("chunk_size must be greater than zero")
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be nonnegative and smaller than chunk_size")
 
-    text = document["text"]
-    words = list(re.finditer(r"\S+", text))
+
+def _find_boundaries(
+    text: str, words: list[re.Match[str]]
+) -> tuple[list[int], dict[int, int]]:
+    """Find paragraph ends and table row ranges in word coordinates."""
     paragraph_break = re.compile(r"\r?\n[ \t]*\r?\n")
     paragraph_ends = [
         position
@@ -32,6 +53,13 @@ def chunk_document(
             r"^[ \t]*(?:>[ \t]*)*\|[^\r\n]*\|[ \t]*\r?$", text, flags=re.MULTILINE
         )
     }
+    return paragraph_ends, table_rows
+
+
+def _split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
+    """Split text into exact source substrings with bounded word overlap."""
+    words = list(re.finditer(r"\S+", text))
+    paragraph_ends, table_rows = _find_boundaries(text, words)
     table_boundaries = sorted(set(table_rows) | set(table_rows.values()))
 
     chunks: list[str] = []
@@ -78,14 +106,4 @@ def chunk_document(
         previous_start = chunk_start
         next_word = chunk_end
 
-    return [
-        {
-            "document_id": document["document_id"],
-            "title": document["title"],
-            "source_url": document["source_url"],
-            "retrieved_at": document["retrieved_at"],
-            "passage_id": f"{document['document_id']}_p{number:03d}",
-            "text": chunk,
-        }
-        for number, chunk in enumerate(chunks, start=1)
-    ]
+    return chunks
