@@ -45,3 +45,46 @@ class ChunkDocumentTests(unittest.TestCase):
 
         actual = [{key: passage[key] for key in keys} for passage in passages]
         self.assertEqual(actual, [expected, expected])
+
+    def test_splits_oversized_paragraph_within_word_limit(self):
+        """A long paragraph is split into source-text chunks without losing words."""
+        document = {**self.document, "text": "one two three four five six seven eight nine"}
+
+        passages = chunk_document(document, chunk_size=4, overlap=0)
+
+        self.assertEqual(
+            [passage["text"] for passage in passages],
+            ["one two three four", "five six seven eight", "nine"],
+        )
+
+    def test_preserves_overlap_in_oversized_paragraph(self):
+        """Adjacent chunks of a long paragraph share the requested word overlap."""
+        document = {**self.document, "text": "one two three four five six seven eight nine"}
+
+        passages = chunk_document(document, chunk_size=5, overlap=2)
+
+        self.assertEqual(
+            [passage["text"] for passage in passages],
+            [
+                "one two three four five",
+                "four five six seven eight",
+                "seven eight nine",
+            ],
+        )
+
+    def test_preserves_overlap_across_paragraph_boundaries(self):
+        """Overlap is retained across paragraph breaks when the next paragraph fits."""
+        document = {
+            **self.document,
+            "text": "First paragraph has four.\n\nSecond paragraph has four.",
+        }
+
+        passages = chunk_document(document, chunk_size=6, overlap=2)
+
+        self.assertEqual(
+            [passage["text"] for passage in passages],
+            [
+                "First paragraph has four.",
+                "has four.\n\nSecond paragraph has four.",
+            ],
+        )
