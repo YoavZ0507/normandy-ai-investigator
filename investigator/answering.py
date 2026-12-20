@@ -3,6 +3,8 @@
 import json
 import logging
 
+from investigator.llm_client import generate
+
 
 logger = logging.getLogger(__name__)
 
@@ -73,3 +75,12 @@ def parse_response(response: str) -> dict[str, str | list[str]]:
 
     logger.info("Parsed model response: citations=%d", len(citation_ids))
     return {"answer": answer, "citation_ids": citation_ids}
+
+
+def answer_question(
+    question: str, passages: list[dict[str, str | float]], model: str
+) -> dict[str, str | list[str]]:
+    """Generate and parse an answer using the retrieved passages."""
+    prompt = build_prompt(question, passages)
+    response = generate(prompt, model)
+    return parse_response(response)

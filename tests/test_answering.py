@@ -2,7 +2,9 @@
 
 import json
 import unittest
+from unittest.mock import patch
 
+from investigator import answering
 from investigator.answering import build_prompt, parse_response
 
 
@@ -119,3 +121,68 @@ class ParseResponseTests(unittest.TestCase):
                 response = json.dumps({"answer": "Example answer", "citation_ids": citations})
                 with self.assertRaisesRegex(ValueError, "citation_ids must be a list of nonempty strings"):
                     parse_response(response)
+
+
+class AnswerQuestionTests(unittest.TestCase):
+    def setUp(self):
+        self.question = "Who commanded VII Corps?"
+        self.passages = [
+            {
+                "passage_id": "doc_002_p003",
+                "title": "Order of Battle",
+                "text": "Collins commanded VII Corps.",
+                "score": 0.84,
+            }
+        ]
+        self.model = "test/model"
+        self.expected = {
+            "answer": "Collins commanded VII Corps.",
+            "citation_ids": ["doc_002_p003"],
+        }
+        self.generate = self.enterContext(patch.object(answering, "generate"))
+        self.generate.return_value = json.dumps(self.expected)
+
+    def test_sends_prompt_with_question_and_retrieved_evidence(self):
+        answering.answer_question(self.question, self.passages, self.model)
+
+        self.generate.assert_called_once()
+        prompt = self.generate.call_args.args[0]
+        input_data = json.loads(prompt.split("Input data (JSON):\n", 1)[1])
+        self.assertEqual(input_data, {
+            "question": self.question,
+            "passages": [{
+                "passage_id": "doc_002_p003",
+                "title": "Order of Battle",
+                "text": "Collins commanded VII Corps.",
+            }],
+        })
+
+    def test_sends_request_to_selected_model(self):
+        answering.answer_question(self.question, self.passages, self.model)
+
+        self.generate.assert_called_once()
+        self.assertEqual(self.generate.call_args.args[1], self.model)
+
+    def test_returns_parsed_model_answer(self):
+        result = answering.answer_question(self.question, self.passages, self.model)
+
+        self.assertEqual(result, self.expected)
+
+    def test_empty_question_prevents_model_call(self):
+        with self.assertRaisesRegex(ValueError, "question must not be empty"):
+            answering.answer_question(" \n", self.passages, self.model)
+        self.generate.assert_not_called()
+
+    def test_propagates_model_connection_error(self):
+        self.generate.side_effect = RuntimeError("Could not complete the OpenRouter request")
+
+        with self.assertRaisesRegex(RuntimeError, "Could not complete the OpenRouter request"):
+            answering.answer_question(self.question, self.passages, self.model)
+        self.generate.assert_called_once()
+
+    def test_propagates_invalid_model_response_error(self):
+        self.generate.return_value = "not JSON"
+
+        with self.assertRaisesRegex(ValueError, "not valid JSON"):
+            answering.answer_question(self.question, self.passages, self.model)
+        self.generate.assert_called_once()

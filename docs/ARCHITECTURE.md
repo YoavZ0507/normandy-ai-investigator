@@ -152,13 +152,14 @@ flowchart LR
 
 ### AD-012 — Answering Prompt and Response Contract
 
-- **Status:** Approved; prompt construction and response parsing implemented and verified offline.
+- **Status:** Approved; prompt construction, response parsing, and answering orchestration implemented and verified offline.
 - **Decision:** `answering.py` exposes `build_prompt(question, passages)`, `parse_response(response)`, and `answer_question(question, passages, model)`. The first builds the prompt, the second validates and parses model output, and the third coordinates the two functions with the language model client.
 - **Prompt input:** The original question and ranked passage records containing only the passage ID, title, and text are serialized as JSON. The instructions require evidence-grounded answers and explanations of missing, unclear, or conflicting information. An empty passage list is supported; blank questions are rejected.
 - **Response contract:** A JSON object containing an `answer` string and a `citation_ids` array of strings. An empty citation list represents a lack of supporting passages. Citation ID validation and exact quotation extraction belong to `citations.py`.
 - **Response validation:** `parse_response` validates the JSON syntax, object structure, required fields, and nonempty string values. It returns the two required fields and raises a descriptive `ValueError` for malformed model output. The querying CLI will catch the error, report it, and allow another question.
 - **Rationale:** This contract preserves the retrieved evidence and enables deterministic parsing and source validation independently of the model provider.
-- **Pending:** Answering orchestration and live evidence-grounded answering verification.
+- **Orchestration:** `answer_question` passes the constructed prompt and requested model to the language model client, parses its response, and propagates transport or validation errors to the caller. Six offline orchestration tests passed using a mocked model call and the real prompt builder and parser.
+- **Pending:** Live evidence-grounded answering verification.
 
 ## Pending Decisions
 
