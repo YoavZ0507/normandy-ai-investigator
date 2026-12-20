@@ -89,3 +89,39 @@ class RetrievalTests(unittest.TestCase):
 
         self.mock_embed.assert_not_called()
         self.mock_search.assert_not_called()
+
+    def test_rejects_empty_question_before_embedding(self):
+        for question in ("", "  \t\n "):
+            with self.subTest(question=question):
+                with self.assertRaisesRegex(ValueError, "question"):
+                    retrieval.retrieve(question, self.index, self.passages)
+
+        self.mock_embed.assert_not_called()
+        self.mock_search.assert_not_called()
+
+    def test_empty_index_returns_no_results_without_embedding(self):
+        self.index.ntotal = 0
+        self.mock_search.return_value = []
+
+        self.assertEqual(retrieval.retrieve(self.question, self.index, []), [])
+        self.mock_embed.assert_not_called()
+        self.mock_search.assert_not_called()
+
+    def test_returns_empty_list_when_search_finds_no_matches(self):
+        self.mock_search.return_value = []
+
+        self.assertEqual(retrieval.retrieve(self.question, self.index, self.passages), [])
+
+    def test_propagates_embedding_failure_without_searching(self):
+        self.mock_embed.side_effect = RuntimeError("Embedding unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "Embedding unavailable"):
+            retrieval.retrieve(self.question, self.index, self.passages)
+
+        self.mock_search.assert_not_called()
+
+    def test_propagates_search_failure(self):
+        self.mock_search.side_effect = RuntimeError("Search failed")
+
+        with self.assertRaisesRegex(RuntimeError, "Search failed"):
+            retrieval.retrieve(self.question, self.index, self.passages)
