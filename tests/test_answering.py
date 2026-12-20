@@ -1,9 +1,9 @@
-"""Offline unit tests for evidence-grounded prompt construction."""
+"""Offline unit tests for answering prompt construction and response parsing."""
 
 import json
 import unittest
 
-from investigator.answering import build_prompt
+from investigator.answering import build_prompt, parse_response
 
 
 class BuildPromptTests(unittest.TestCase):
@@ -73,3 +73,49 @@ class BuildPromptTests(unittest.TestCase):
             with self.subTest(question=question):
                 with self.assertRaisesRegex(ValueError, "question must not be empty"):
                     build_prompt(question, self.passages)
+
+
+class ParseResponseTests(unittest.TestCase):
+    def test_parses_valid_answer_with_multiple_citations(self):
+        expected = {
+            "answer": "Collins commanded VII Corps.",
+            "citation_ids": ["doc_001_p001", "doc_002_p003"],
+        }
+        response = json.dumps({**expected, "extra": "ignored"})
+        self.assertEqual(parse_response(response), expected)
+
+    def test_accepts_an_answer_without_supporting_citations(self):
+        expected = {"answer": "The passages do not identify the commander.", "citation_ids": []}
+        self.assertEqual(parse_response(json.dumps(expected)), expected)
+
+    def test_rejects_invalid_json(self):
+        for response in ("", "not JSON", '{"answer":', '```json\n{}\n```'):
+            with self.subTest(response=response):
+                with self.assertRaisesRegex(ValueError, "not valid JSON"):
+                    parse_response(response)
+
+    def test_rejects_non_object_json(self):
+        for payload in ([], "answer", 42, None):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "must be a JSON object"):
+                    parse_response(json.dumps(payload))
+
+    def test_rejects_missing_required_fields(self):
+        for payload in ({}, {"answer": "Example answer"}, {"citation_ids": []}):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(ValueError, "missing answer or citation_ids"):
+                    parse_response(json.dumps(payload))
+
+    def test_rejects_empty_or_invalid_answer_values(self):
+        for answer in ("", " \n\t", 42, None, []):
+            with self.subTest(answer=answer):
+                response = json.dumps({"answer": answer, "citation_ids": []})
+                with self.assertRaisesRegex(ValueError, "answer must be a nonempty string"):
+                    parse_response(response)
+
+    def test_rejects_invalid_citation_lists_and_values(self):
+        for citations in ("doc_001_p001", None, {}, [42], [""], [" \t"], ["doc_001_p001", None]):
+            with self.subTest(citations=citations):
+                response = json.dumps({"answer": "Example answer", "citation_ids": citations})
+                with self.assertRaisesRegex(ValueError, "citation_ids must be a list of nonempty strings"):
+                    parse_response(response)

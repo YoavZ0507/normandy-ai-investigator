@@ -1,4 +1,4 @@
-"""Prepare evidence-grounded prompts for the answering language model."""
+"""Build evidence-grounded prompts and parse language model responses."""
 
 import json
 import logging
@@ -41,3 +41,35 @@ def build_prompt(question: str, passages: list[dict[str, str | float]]) -> str:
     )
     logger.info("Built answering prompt: passages=%d characters=%d", len(evidence), len(prompt))
     return prompt
+
+
+def parse_response(response: str) -> dict[str, str | list[str]]:
+    """Parse a JSON answer and validate its required fields."""
+    try:
+        payload = json.loads(response)
+    except (json.JSONDecodeError, TypeError):
+        logger.error("Model response is not valid JSON")
+        raise ValueError("Model response is not valid JSON") from None
+
+    if not isinstance(payload, dict):
+        logger.error("Model response must be a JSON object")
+        raise ValueError("Model response must be a JSON object")
+
+    if "answer" not in payload or "citation_ids" not in payload:
+        logger.error("Model response is missing answer or citation_ids")
+        raise ValueError("Model response is missing answer or citation_ids")
+
+    answer = payload["answer"]
+    citation_ids = payload["citation_ids"]
+    if not isinstance(answer, str) or not answer.strip():
+        logger.error("Model response answer must be a nonempty string")
+        raise ValueError("Model response answer must be a nonempty string")
+
+    if not isinstance(citation_ids, list) or not all(
+        isinstance(passage_id, str) and passage_id.strip() for passage_id in citation_ids
+    ):
+        logger.error("Model response citation_ids must be a list of nonempty strings")
+        raise ValueError("Model response citation_ids must be a list of nonempty strings")
+
+    logger.info("Parsed model response: citations=%d", len(citation_ids))
+    return {"answer": answer, "citation_ids": citation_ids}
