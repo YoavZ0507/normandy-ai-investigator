@@ -19,7 +19,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P10 — Retrieval with TDD | P9 | Ranked source passages with stable IDs and scores, verified through separate Red/Green cycles | COMPLETED |
 | P11 — LLM answering | P10 | Evidence-grounded structured answers from the selected language model | IN_PROGRESS |
 | P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | COMPLETED |
-| P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | NOT_STARTED |
+| P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | COMPLETED |
 | P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | NOT_STARTED |
 
 ## Part 2 — Implementation Steps
@@ -129,11 +129,15 @@ Each step depends on the preceding step. Mark a step complete after verifying an
   - All seven citation tests and all 157 project unit tests passed. Full querying and CLI citation display verification remains in P13 and P14.
 
 ### P13 — Querying Pipeline and CLI (M3-05, M3-06, R01, R07)
-- [ ] **13.1** Implement `investigator/querying.py` to coordinate index loading, retrieval, answering, and citation validation in the required sequence. Verify behavior with controlled responses from the answering model.
-- [ ] **13.2** Provide an interactive CLI for Ordinary RAG, display the selected method and model, indicate retrieval and answering progress, and show the final answer with exact quotes, passage IDs, and source URLs. Support repeated questions and exit. Verify CLI behavior, errors, and logging.
+- [x] **13.1** Implement `investigator/querying.py` to coordinate index loading, retrieval, answering, and citation validation in the required sequence. Verify behavior with controlled responses from the answering model.
+  - Implemented `query` and verified retrieval, answer generation, citation resolution, structured results, progress output, and propagation of dependency failures.
+- [x] **13.2** Provide an interactive CLI for Ordinary RAG, display the selected method and model, indicate retrieval and answering progress, and show the final answer with exact quotes, passage IDs, and source URLs. Support repeated questions and exit. Verify CLI behavior, errors, and logging.
+  - Implemented `display_result` and `main`. All 16 querying unit tests passed, and all 173 project unit tests passed. Both CLI integration tests passed using saved synthetic FAISS evidence and mocked model HTTP responses. All 10 offline integration tests passed, including the existing FAISS and indexing pipeline tests. The actual Normandy index was also loaded successfully by the CLI, reusing 110 saved passages, and an exit-only smoke check passed.
+  - CLI command: `.venv/bin/python -m investigator.querying`
 
 ### P14 — Querying Integration and Evaluation Preparation (M3-04 through M3-09, M1-08, R06)
 - [ ] **14.1** Run end-to-end integration checks using controlled model responses and development questions. Verify the complete answer-and-citation output and the handling of missing information.
+  - The synthetic-corpus CLI integration already covers supported and missing-information answers, exact source display, rejection of unretrieved citations, and session recovery. Repeating full querying checks against the real development-question collection remains pending.
 - [ ] **14.2** Run the real Ordinary RAG workflow with development questions, observing the selected model's budget constraints. Verify retrieval, answering, citations, and a complete CLI interaction. Review all relevant tests and logs.
 - [ ] **14.3** Add supporting passage IDs to separate evaluation data for the eight held-out questions, using empty lists where no supporting passage exists. Keep reference answers and evidence IDs outside retrieval indexes and generation prompts. Verify all M3 requirements.
 

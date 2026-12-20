@@ -166,10 +166,20 @@ flowchart LR
 - **Status:** Approved; implemented and verified offline.
 - **Decision:** `citations.py` exposes `resolve_citations(citation_ids, passages)` to resolve model-provided citation IDs against the retrieved passage records for the current question.
 - **Output:** Each returned citation contains the original passage ID, exact saved passage text, and source URL. Citations preserve the model's first-occurrence order, with duplicates removed.
-- **Error handling:** A citation ID outside the retrieved set raises a descriptive `ValueError`. An empty citation list returns an empty result. The querying pipeline will report validation failures and allow another question.
+- **Error handling:** A citation ID outside the retrieved set raises a descriptive `ValueError`. An empty citation list returns an empty result. The querying pipeline reports validation failures and allows another question.
 - **Rationale:** Restricting citation resolution to retrieved evidence prevents unsupported source IDs from being displayed and ensures that quotations come directly from the saved passages.
+
+### AD-014 — Ordinary RAG Querying CLI
+
+- **Status:** Approved; implemented and verified with offline unit and integration tests.
+- **Decision:** `querying.py` has three functions. `query` runs retrieval, answering, and citation resolution in sequence. `display_result` presents the answer and exact saved evidence. `main` loads the index once and manages the interactive question loop.
+- **Configuration:** The CLI defaults to the selected free NVIDIA model and five retrieved passages. The model, Top-K, source directory, index directory, chunk size, and overlap are configurable through command-line arguments.
+- **User interaction:** Display the selected method and model, announce retrieval and generation, and display the answer and the original passage IDs, quotes, and URLs. Indicate when no supporting passages are available. Empty questions are ignored, `exit` or `quit` ends the session, and a query failure allows the next question.
+- **Rationale:** Loading the index once supports repeated questions without rebuilding embeddings. Keeping answer orchestration, presentation, and session handling separate permits deterministic testing and prepares the CLI for the future GraphRAG retrieval method.
+- **Verification:** Sixteen querying unit tests and two CLI integration tests passed. The integration tests use real saved FAISS artifacts and all production querying components with mocked model HTTP responses. A startup and exit smoke check also reused the actual Normandy index containing 110 passages.
+- **Entry point:** `.venv/bin/python -m investigator.querying`
 
 ## Pending Decisions
 
 1. The paid answering model.
-2. Querying entry point, unsupported-answer display, and integration test design.
+2. Real-corpus querying evaluation design and GraphRAG CLI integration.
