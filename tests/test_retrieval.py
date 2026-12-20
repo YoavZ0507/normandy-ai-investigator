@@ -65,3 +65,27 @@ class RetrievalTests(unittest.TestCase):
             [{field: result[field] for field in fields} for result in results],
             [{field: self.passages[i][field] for field in fields} for i in (2, 0)],
         )
+
+    def test_rejects_negative_result_position(self):
+        self.mock_search.return_value = [{"position": -1, "score": 0.8}]
+
+        with self.assertRaisesRegex(ValueError, "position"):
+            retrieval.retrieve(self.question, self.index, self.passages)
+
+    def test_rejects_result_position_outside_passage_range(self):
+        self.mock_search.return_value = [{"position": 5, "score": 0.8}]
+
+        with self.assertRaises((ValueError, IndexError)) as error:
+            retrieval.retrieve(self.question, self.index, self.passages)
+
+        self.assertIsInstance(error.exception, ValueError)
+        self.assertRegex(str(error.exception), "position")
+
+    def test_rejects_index_passage_count_mismatch_before_embedding(self):
+        self.index.ntotal = 4
+
+        with self.assertRaisesRegex(ValueError, "count"):
+            retrieval.retrieve(self.question, self.index, self.passages)
+
+        self.mock_embed.assert_not_called()
+        self.mock_search.assert_not_called()
