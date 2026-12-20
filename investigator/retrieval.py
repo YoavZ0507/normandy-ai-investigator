@@ -28,8 +28,17 @@ def retrieve(
 
     query_vector = embed_query(question)
     matches = search(index, query_vector, top_k=top_k)
-    results = []
+    results = _resolve_matches(matches, passages)
+    logger.info("Retrieved passages: requested=%d returned=%d", top_k, len(results))
+    return results
 
+
+def _resolve_matches(
+    matches: list[dict[str, int | float]],
+    passages: list[dict[str, str]],
+) -> list[dict[str, str | float]]:
+    """Resolve ranked FAISS positions to source passages and similarity scores."""
+    results: list[dict[str, str | float]] = []
     for match in matches:
         position = match["position"]
         if not isinstance(position, int) or not 0 <= position < len(passages):
@@ -38,5 +47,4 @@ def retrieve(
         passage = passages[position]
         results.append({**passage, "score": match["score"]})
 
-    logger.info("Retrieved passages: requested=%d returned=%d", top_k, len(results))
     return results
