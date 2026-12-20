@@ -4,6 +4,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import call, patch
+
+import numpy as np
+
+from investigator import indexing
+from investigator.chunking import chunk_document
 
 from investigator.indexing import load_documents
 
@@ -94,3 +100,81 @@ class LoadDocumentsTests(unittest.TestCase):
         (self.path / "notes.txt").write_text("Development notes.", encoding="utf-8")
 
         self.assertEqual(load_documents(self.path), [self.document])
+
+
+class BuildPipelineTests(unittest.TestCase):
+    def setUp(self):
+        first = {
+            "document_id": "doc_a",
+            "title": "First document",
+            "source_url": "https://example.org/a",
+            "retrieved_at": "2026-12-19",
+            "text": "First short paragraph.\n\nSecond short paragraph.",
+        }
+        second = {
+            **first,
+            "document_id": "doc_b",
+            "title": "Second document",
+            "source_url": "https://example.org/b",
+            "text": "Another short paragraph.",
+        }
+        self.documents = [first, second]
+        self.vectors = [[1.0, 0.0], [0.0, 1.0], [3.0, 4.0]]
+
+    def test_chunks_all_documents_with_requested_parameters(self):
+        with (
+            patch.object(indexing, "chunk_document", wraps=chunk_document) as chunk,
+            patch.object(indexing, "embed_passages", return_value=self.vectors),
+        ):
+            indexing._build_pipeline(self.documents, chunk_size=3, overlap=0)
+
+        self.assertEqual(chunk.call_args_list, [
+            call(self.documents[0], chunk_size=3, overlap=0),
+            call(self.documents[1], chunk_size=3, overlap=0),
+        ])
+
+    def test_preserves_passage_and_vector_order(self):
+        with patch.object(indexing, "embed_passages", return_value=self.vectors) as embed:
+            index, passages = indexing._build_pipeline(self.documents, chunk_size=3, overlap=0)
+
+        embed.assert_called_once_with(passages)
+        self.assertEqual([p["passage_id"] for p in passages], ["doc_a_p001", "doc_a_p002", "doc_b_p001"])
+        self.assertEqual([p["text"] for p in passages], [
+            "First short paragraph.", "Second short paragraph.", "Another short paragraph.",
+        ])
+        for position, vector in enumerate([[1.0, 0.0], [0.0, 1.0], [0.6, 0.8]]):
+            with self.subTest(position=position):
+                np.testing.assert_allclose(index.reconstruct(position), vector, atol=1e-6)
+
+    def test_returns_matching_index_and_passage_counts(self):
+        with patch.object(indexing, "embed_passages", return_value=self.vectors):
+            index, passages = indexing._build_pipeline(self.documents, chunk_size=3, overlap=0)
+
+        self.assertEqual(index.ntotal, len(passages))
+        self.assertEqual(index.ntotal, 3)
+        self.assertEqual(index.d, 2)
+
+    def test_rejects_collection_without_passages(self):
+        documents = [{**self.documents[0], "text": ""}]
+        with patch.object(indexing, "embed_passages") as embed:
+            with self.assertRaisesRegex(ValueError, "No passages"):
+                indexing._build_pipeline(documents)
+        embed.assert_not_called()
+
+    def test_rejects_mismatched_embedding_count_before_indexing(self):
+        with (
+            patch.object(indexing, "embed_passages", return_value=self.vectors[:1]),
+            patch.object(indexing, "build_index") as build,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Embedding count"):
+                indexing._build_pipeline(self.documents, chunk_size=3, overlap=0)
+            build.assert_not_called()
+
+    def test_stops_when_embedding_fails(self):
+        with (
+            patch.object(indexing, "embed_passages", side_effect=RuntimeError("Embedding service unavailable")),
+            patch.object(indexing, "build_index") as build,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Embedding service unavailable"):
+                indexing._build_pipeline(self.documents, chunk_size=3, overlap=0)
+            build.assert_not_called()

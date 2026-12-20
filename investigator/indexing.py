@@ -2,7 +2,14 @@
 
 import json
 import logging
+import time
 from pathlib import Path
+
+import faiss
+
+from investigator.chunking import chunk_document
+from investigator.embeddings import embed_passages
+from investigator.vector_index import build_index
 
 
 logger = logging.getLogger(__name__)
@@ -46,3 +53,39 @@ def load_documents(documents_dir: str | Path) -> list[dict[str, str]]:
 
     logger.info("Loaded source documents: directory=%s count=%d", directory, len(documents))
     return documents
+
+
+def _build_pipeline(
+    documents: list[dict[str, str]],
+    chunk_size: int = 250,
+    overlap: int = 40,
+) -> tuple[faiss.IndexFlatIP, list[dict[str, str]]]:
+    """Build an index and its ordered passage collection in memory."""
+    start = time.monotonic()
+    passages: list[dict[str, str]] = []
+    for document in documents:
+        passages.extend(chunk_document(document, chunk_size=chunk_size, overlap=overlap))
+
+    if not passages:
+        raise ValueError("No passages available for indexing")
+    logger.info(
+        "Chunking completed: documents=%d passages=%d elapsed=%.2fs",
+        len(documents), len(passages), time.monotonic() - start,
+    )
+
+    start = time.monotonic()
+    vectors = embed_passages(passages)
+    if len(vectors) != len(passages):
+        raise RuntimeError("Embedding count does not match passage count")
+    logger.info(
+        "Embedding completed: vectors=%d elapsed=%.2fs",
+        len(vectors), time.monotonic() - start,
+    )
+
+    start = time.monotonic()
+    index = build_index(vectors)
+    logger.info(
+        "Index construction completed: vectors=%d elapsed=%.2fs",
+        index.ntotal, time.monotonic() - start,
+    )
+    return index, passages
