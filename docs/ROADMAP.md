@@ -16,6 +16,11 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P7 — Vector index | P6 | Normalized exact FAISS retrieval, persistence, and reload verified | COMPLETED |
 | P8 — Indexing pipeline | P7 | Reusable document-to-index orchestration with local persistence and logging | COMPLETED |
 | P9 — Integration verification | P8 | All 12 documents indexed, reload reuses the index, and passage mapping verified | COMPLETED |
+| P10 — Retrieval with TDD | P9 | Ranked source passages with stable IDs and scores, verified through separate Red/Green cycles | COMPLETED |
+| P11 — LLM answering | P10 | Evidence-grounded structured answers from the selected language model | IN_PROGRESS |
+| P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | NOT_STARTED |
+| P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | NOT_STARTED |
+| P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | NOT_STARTED |
 
 ## Part 2 — Implementation Steps
 
@@ -98,6 +103,33 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 - [x] **9.2** Restart the indexing entry point and verify it loads the existing index without embedding the documents again. Run a small search using a development question, and verify that returned passage IDs resolve to the saved original text. Run all offline unit tests and review the deliverables.
   - Reload verified on the real corpus: Action LOADED, 110 passages, 110 vectors, no embedding request, and an elapsed time displayed as 0.00s. The subsequent real retrieval check used development question Q01 only. Top-5 search returned five exact source passages. The first two contained the VII Corps commander and ranked at 0.7748 and 0.7632. Query embedding took 0.98s. All 103 offline unit tests passed.
 
+### P10 — Retrieval with TDD (M3-04, R03)
+- [x] **10.1** Define the retrieval contract in `investigator/retrieval.py` and agree on the behavioral test sequence. The proposed interface receives a question, a loaded index, its ordered passages, and configurable Top-K. Return ranked passage records with stable IDs, original metadata, and similarity scores. The user approved three TDD cycles: normal ranked retrieval, invalid source mapping, and empty inputs or dependency failures.
+- [x] **10.2** Develop the normal retrieval behavior with a Red test first and a separate Green implementation commit. Use controlled query embeddings and vector-search results to verify that positions map to the correct source passages in ranking order. Five initial Red tests failed as expected: question embedding, forwarding the query and Top-K, ranked passage mapping, similarity scores, and source metadata. All 103 previous unit tests still pass. Red commit recorded as `dd9d195`. Green 1 implemented: all five original Red tests passed, and the full offline suite passed (108/108). Green commit recorded as `5c4aa57`. Push pending.
+- [x] **10.3** Develop additional approved boundary and error behaviors using separate Red/Green cycles. In particular, verify mismatched passage counts and invalid result positions so incorrect source evidence cannot be returned. Red 2: three new independent tests failed for the expected missing checks; all five earlier retrieval tests still pass. Red 2 commit recorded as `e083711`. Green 2 now passes all three original Red tests, and the full suite passes (111/111). Green 2 commit recorded as `573fe3e`. Push pending.
+  - Red 3: added five independent tests for empty questions, empty indexes, empty search results, embedding errors, and search errors. Two test methods failed (four assertions including subcases), while the three other new tests and all eight previous retrieval tests passed. Red 3 committed as `67ddff4`. Green 3 now rejects empty questions and skips embedding and search for a matching empty index. All 13 retrieval tests passed, and the full suite passed (116/116). Green 3 committed as `e52fa55`. Push pending.
+- [x] **10.4** Review the retrieval module, refactor if there is a useful opportunity, and verify it with the actual saved FAISS index and a development question. Preserve its TDD history and keep evaluation questions separate.
+  - Refactored result mapping into `_resolve_matches()`; all 116 tests passed before and after, with no test changes. Refactor committed as `e939456`. Real-index integration passed all four checks in `integration_tests/test_retrieval.py`: Top-K ranking, matching stored metadata, exact source text, and supporting evidence for development question Q01. Top scores were 0.774750 and 0.763247. The complete unit suite passed (116/116). The TDD commits remain local pending push.
+
+### P11 — LLM Answering (M3-04, M3-07)
+- [ ] **11.1** Choose the answering LLM and define the prompt and structured response contract. Consider local execution and the course API budget. Document the approved choice.
+- [x] **11.2** Implement `investigator/llm_client.py` with bounded requests and clear errors. Verify request and response behavior using offline test doubles.
+  - Implemented `generate(prompt, model)` using OpenRouter's chat-completions endpoint, with local API key configuration, a 512-token output limit, a 60-second request timeout, and validated text responses. All 14 client unit tests and all 130 project unit tests passed. Live provider verification remains pending.
+- [ ] **11.3** Implement `investigator/answering.py` to construct prompts from the user's question, retrieved passages, and stable passage IDs, and parse answers and citation IDs. Verify that evaluation answers are excluded and that insufficient or conflicting evidence is expressed explicitly.
+
+### P12 — Citation Validation (M3-06 through M3-08, R05)
+- [ ] **12.1** Implement `investigator/citations.py` to validate cited IDs against the retrieved saved passages. Derive displayed quotations and source URLs from stored passage text. Define handling of missing, invalid, and duplicate citation IDs.
+- [ ] **12.2** Verify successful citations, unknown IDs, unsupported answers, and exact source text using deterministic unit tests. Check that a citation outside the retrieved set cannot be displayed as evidence.
+
+### P13 — Querying Pipeline and CLI (M3-05, M3-06, R01, R07)
+- [ ] **13.1** Implement `investigator/querying.py` to coordinate index loading, retrieval, answering, and citation validation in the required sequence. Verify behavior with controlled responses from the answering model.
+- [ ] **13.2** Provide an interactive CLI for Ordinary RAG, display the selected method and model, indicate retrieval and answering progress, and show the final answer with exact quotes, passage IDs, and source URLs. Support repeated questions and exit. Verify CLI behavior, errors, and logging.
+
+### P14 — Querying Integration and Evaluation Preparation (M3-04 through M3-09, M1-08, R06)
+- [ ] **14.1** Run end-to-end integration checks using controlled model responses and development questions. Verify the complete answer-and-citation output and the handling of missing information.
+- [ ] **14.2** Run the real Ordinary RAG workflow with development questions, observing the selected model's budget constraints. Verify retrieval, answering, citations, and a complete CLI interaction. Review all relevant tests and logs.
+- [ ] **14.3** Add supporting passage IDs to separate evaluation data for the eight held-out questions, using empty lists where no supporting passage exists. Keep reference answers and evidence IDs outside retrieval indexes and generation prompts. Verify all M3 requirements.
+
 ## Later Milestones
 
-The remaining M3 work is Querying: retrieval for user questions, LLM answering, CLI output, unsupported-answer handling, citation validation, and evidence IDs for evaluation questions (M3-04 through M3-09, M1-08). The user deferred the answering LLM choice and other Querying decisions until after indexing. GraphRAG construction remains outside the current scope.
+GraphRAG and the comparison of the two retrieval methods remain outside this Ordinary RAG development scope. The answering model and its service must be selected before P11 implementation.

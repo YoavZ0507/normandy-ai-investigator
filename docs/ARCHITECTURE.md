@@ -116,11 +116,40 @@ flowchart LR
 - **Rationale:** The function implements multiple substantive rules for splitting text, preserving source context, generating stable passage IDs, and handling boundary cases. The indexing pipeline will call this function in production, and its tests can use fixed local inputs without API access.
 - **Process:** Identify behaviors before implementation. For each selected behavior, use a separate failing-test commit and passing-implementation commit. Include at least one genuine refactoring commit and preserve the history on GitHub. The user may choose to apply TDD to additional functions after evaluating this experience.
 
+### AD-009 — Querying Module Boundaries
+
+- **Status:** Approved.
+- **Decision:** Divide Ordinary RAG querying into the following modules.
+
+| Module | Responsibility |
+|---|---|
+| `retrieval.py` | Convert questions into embeddings, invoke vector search, and resolve result positions to ranked source passages. |
+| `llm_client.py` | Manage communication with the answering language model. |
+| `answering.py` | Construct the evidence-grounded prompt and parse the structured model answer. |
+| `citations.py` | Validate cited passage IDs and extract exact supporting text from saved passages. |
+| `querying.py` | Coordinate retrieval, answering, citation validation, and the interactive CLI. |
+
+- **Rationale:** Separating retrieval from answer generation and evidence handling makes each component independently testable. The answering and citation components can be reused when GraphRAG provides a different retrieval implementation.
+
+### AD-010 — Test-Driven Retrieval
+
+- **Status:** Approved.
+- **Decision:** Develop the ordinary-RAG retrieval function using TDD, with distinct Red and Green commits for its tested behaviors.
+- **Rationale:** Retrieval connects query embedding, vector search, and passage storage. Tests must verify that search positions, scores, and source metadata remain associated with the correct passages.
+- **Approved behavior sequence:** Normal ranked retrieval and metadata, invalid position or index/passage count handling, then empty inputs and propagation of dependency failures. The public interface is `retrieve(question, index, passages, top_k=5)`. Return the ranked original passage records with scores.
+
+### AD-011 — Initial Answering Model Provider
+
+- **Status:** Approved.
+- **Decision:** Use OpenRouter as the first answering LLM provider.
+- **Implementation direction:** Keep the language model client focused on accepting a prompt, sending an authorized request to OpenRouter's chat-completions endpoint, validating the provider response, and returning the generated text. Keep model selection configurable. Prompt construction and citation processing remain in their dedicated modules.
+- **Rationale:** OpenRouter provides access to multiple language models through one API. A small client interface allows model selection to change without changing the retrieval and answering workflow.
+- **Constraints:** Read the course API key from local environment configuration, maintain bounded output and request timeouts, avoid logging secrets, and check the course budget before live requests.
+- **Implementation:** `investigator/llm_client.py` exposes `generate(prompt, model)` using Python's standard-library HTTP client. It reads `OPENROUTER_API_KEY` from the environment or local `.env`, limits output to 512 tokens, sets a 60-second request timeout, and returns the generated text. The transport is verified with offline unit tests.
+- **Pending:** The initial model ID, live provider verification, and structured answer contract.
+
 ## Pending Decisions
 
-1. The precise behaviors to develop with TDD and their order.
-2. Precise interfaces and failure handling during indexing implementation.
-
-## Deferred Querying Decisions
-
-The user elected to defer the answering LLM choice until the Querying stage. Citation validation, unsupported-answer behavior, and the remaining Querying module design will also be addressed when planning that stage.
+1. The answering LLM, response schema, and prompt format.
+2. Citation validation and unsupported-answer behavior.
+3. Querying entry point and integration test design.
