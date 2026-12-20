@@ -8,7 +8,7 @@ from unittest.mock import patch
 import faiss
 import numpy as np
 
-from investigator.vector_index import build_index, search, save_index
+from investigator.vector_index import build_index, search, save_index, load_index
 
 
 class BuildIndexTests(unittest.TestCase):
@@ -158,3 +158,52 @@ class SaveIndexTests(unittest.TestCase):
 
         self.assertEqual(self.path.read_bytes(), previous_contents)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+
+class LoadIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / "vector_index.faiss"
+        self.vectors = np.array([[0.6, 0.8], [1.0, 0.0]], dtype=np.float32)
+        fixture_index = faiss.IndexFlatIP(2)
+        fixture_index.add(self.vectors)
+        faiss.write_index(fixture_index, str(self.path))
+
+    def test_loads_valid_index(self):
+        index = load_index(self.path)
+        self.assertIsNotNone(index)
+
+    def test_returns_inner_product_index(self):
+        self.assertIsInstance(load_index(self.path), faiss.IndexFlatIP)
+
+    def test_preserves_vector_count_and_dimensions(self):
+        index = load_index(self.path)
+        self.assertEqual(index.ntotal, 2)
+        self.assertEqual(index.d, 2)
+
+    def test_preserves_vectors_and_order(self):
+        index = load_index(self.path)
+        for position, vector in enumerate(self.vectors):
+            with self.subTest(position=position):
+                np.testing.assert_array_equal(index.reconstruct(position), vector)
+
+    def test_raises_for_missing_file(self):
+        with self.assertRaisesRegex(FileNotFoundError, "not found"):
+            load_index(self.path.parent / "missing.faiss")
+
+    def test_rejects_directory_instead_of_file(self):
+        with self.assertRaisesRegex(ValueError, "must be a file"):
+            load_index(self.path.parent)
+
+    def test_rejects_corrupt_index_file(self):
+        self.path.write_bytes(b"invalid index data")
+        with self.assertRaisesRegex(RuntimeError, "Could not load FAISS index"):
+            load_index(self.path)
+
+    def test_rejects_wrong_index_type(self):
+        wrong_index = faiss.IndexFlatL2(2)
+        wrong_index.add(self.vectors)
+        faiss.write_index(wrong_index, str(self.path))
+        with self.assertRaisesRegex(ValueError, "IndexFlatIP"):
+            load_index(self.path)

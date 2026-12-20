@@ -61,6 +61,26 @@ def save_index(index: faiss.IndexFlatIP, path: str | Path) -> None:
     logger.info("Saved FAISS index: path=%s vectors=%d", destination, index.ntotal)
 
 
+def load_index(path: str | Path) -> faiss.IndexFlatIP:
+    """Load a saved FAISS index and verify its type."""
+    source = Path(path)
+    if not source.exists():
+        raise FileNotFoundError(f"FAISS index file not found: {source}")
+    if not source.is_file():
+        raise ValueError(f"FAISS index path must be a file: {source}")
+
+    try:
+        index = faiss.read_index(str(source))
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError(f"Could not load FAISS index: {source}") from exc
+
+    if not isinstance(index, faiss.IndexFlatIP):
+        raise ValueError("Expected a FAISS IndexFlatIP index")
+
+    logger.info("Loaded FAISS index: path=%s vectors=%d dimensions=%d", source, index.ntotal, index.d)
+    return index
+
+
 def _normalize_vectors(vectors: list[list[float]] | np.ndarray) -> np.ndarray:
     """Validate vectors and return a normalized float32 matrix without modifying input."""
     try:
