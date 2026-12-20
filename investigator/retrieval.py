@@ -18,8 +18,13 @@ def retrieve(
     top_k: int = 5,
 ) -> list[dict[str, str | float]]:
     """Return ranked source passages with their metadata and similarity scores."""
+    if not question.strip():
+        raise ValueError("question must not be empty")
     if index.ntotal != len(passages):
         raise ValueError("Index vector count does not match passage count")
+    if index.ntotal == 0:
+        logger.info("Retrieved no passages: index is empty")
+        return []
 
     query_vector = embed_query(question)
     matches = search(index, query_vector, top_k=top_k)
