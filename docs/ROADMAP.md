@@ -18,7 +18,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P9 — Integration verification | P8 | All 12 documents indexed, reload reuses the index, and passage mapping verified | COMPLETED |
 | P10 — Retrieval with TDD | P9 | Ranked source passages with stable IDs and scores, verified through separate Red/Green cycles | COMPLETED |
 | P11 — LLM answering | P10 | Evidence-grounded structured answers from the selected language model | IN_PROGRESS |
-| P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | NOT_STARTED |
+| P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | COMPLETED |
 | P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | NOT_STARTED |
 | P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | NOT_STARTED |
 
@@ -123,8 +123,10 @@ Each step depends on the preceding step. Mark a step complete after verifying an
   - Implemented `answer_question(question, passages, model)` and verified all six new orchestration tests using a mocked model request with the real prompt builder and parser. All 20 answering tests and all 150 project unit tests passed. Live evidence-grounded answering verification remains pending.
 
 ### P12 — Citation Validation (M3-06 through M3-08, R05)
-- [ ] **12.1** Implement `investigator/citations.py` to validate cited IDs against the retrieved saved passages. Derive displayed quotations and source URLs from stored passage text. Define handling of missing, invalid, and duplicate citation IDs.
-- [ ] **12.2** Verify successful citations, unknown IDs, unsupported answers, and exact source text using deterministic unit tests. Check that a citation outside the retrieved set cannot be displayed as evidence.
+- [x] **12.1** Implement `investigator/citations.py` to validate cited IDs against the retrieved saved passages. Derive displayed quotations and source URLs from stored passage text. Define handling of missing, invalid, and duplicate citation IDs.
+  - Implemented `resolve_citations(citation_ids, passages)` to return original source text and URLs in citation order, remove duplicate IDs, reject unknown or unretrieved IDs with `ValueError`, and return no citations for an empty ID list.
+- [x] **12.2** Verify successful citations, unknown IDs, unsupported answers, and exact source text using deterministic unit tests. Check that a citation outside the retrieved set cannot be displayed as evidence.
+  - All seven citation tests and all 157 project unit tests passed. Full querying and CLI citation display verification remains in P13 and P14.
 
 ### P13 — Querying Pipeline and CLI (M3-05, M3-06, R01, R07)
 - [ ] **13.1** Implement `investigator/querying.py` to coordinate index loading, retrieval, answering, and citation validation in the required sequence. Verify behavior with controlled responses from the answering model.

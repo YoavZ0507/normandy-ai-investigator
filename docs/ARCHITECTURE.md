@@ -161,8 +161,15 @@ flowchart LR
 - **Orchestration:** `answer_question` passes the constructed prompt and requested model to the language model client, parses its response, and propagates transport or validation errors to the caller. Six offline orchestration tests passed using a mocked model call and the real prompt builder and parser.
 - **Pending:** Live evidence-grounded answering verification.
 
+### AD-013 — Citation Resolution
+
+- **Status:** Approved; implemented and verified offline.
+- **Decision:** `citations.py` exposes `resolve_citations(citation_ids, passages)` to resolve model-provided citation IDs against the retrieved passage records for the current question.
+- **Output:** Each returned citation contains the original passage ID, exact saved passage text, and source URL. Citations preserve the model's first-occurrence order, with duplicates removed.
+- **Error handling:** A citation ID outside the retrieved set raises a descriptive `ValueError`. An empty citation list returns an empty result. The querying pipeline will report validation failures and allow another question.
+- **Rationale:** Restricting citation resolution to retrieved evidence prevents unsupported source IDs from being displayed and ensures that quotations come directly from the saved passages.
+
 ## Pending Decisions
 
 1. The paid answering model.
-2. Citation validation and unsupported-answer behavior.
-3. Querying entry point and integration test design.
+2. Querying entry point, unsupported-answer display, and integration test design.
