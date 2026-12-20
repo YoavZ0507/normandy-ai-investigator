@@ -113,8 +113,10 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ### P11 — LLM Answering (M3-04, M3-07)
 - [ ] **11.1** Choose the answering LLM and define the prompt and structured response contract. Consider local execution and the course API budget. Document the approved choice.
+  - Free model selected: `nvidia/nemotron-3.5-super-vl:free`. Track model selections and verification in [MODELS.md](MODELS.md). Live transport verification passed; the structured response contract remains pending.
 - [x] **11.2** Implement `investigator/llm_client.py` with bounded requests and clear errors. Verify request and response behavior using offline test doubles.
-  - Implemented `generate(prompt, model)` using OpenRouter's chat-completions endpoint, with local API key configuration, a 512-token output limit, a 60-second request timeout, and validated text responses. All 14 client unit tests and all 130 project unit tests passed. Live provider verification remains pending.
+  - Implemented `generate(prompt, model)` using OpenRouter's chat-completions endpoint, with local API key configuration, a 512-token output limit, a 60-second request timeout, and validated text responses. All 14 client unit tests and all 130 project unit tests passed.
+  - Live integration passed (1/1) using one successful request to the selected free model. The expected output was `BLUE`, the response matched, and the elapsed time was 1.43 seconds. Initial configuration and restricted-network errors were resolved. See [MODELS.md](MODELS.md) for the test command and results.
 - [ ] **11.3** Implement `investigator/answering.py` to construct prompts from the user's question, retrieved passages, and stable passage IDs, and parse answers and citation IDs. Verify that evaluation answers are excluded and that insufficient or conflicting evidence is expressed explicitly.
 
 ### P12 — Citation Validation (M3-06 through M3-08, R05)

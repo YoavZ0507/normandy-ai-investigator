@@ -146,10 +146,12 @@ flowchart LR
 - **Rationale:** OpenRouter provides access to multiple language models through one API. A small client interface allows model selection to change without changing the retrieval and answering workflow.
 - **Constraints:** Read the course API key from local environment configuration, maintain bounded output and request timeouts, avoid logging secrets, and check the course budget before live requests.
 - **Implementation:** `investigator/llm_client.py` exposes `generate(prompt, model)` using Python's standard-library HTTP client. It reads `OPENROUTER_API_KEY` from the environment or local `.env`, limits output to 512 tokens, sets a 60-second request timeout, and returns the generated text. The transport is verified with offline unit tests.
-- **Pending:** The initial model ID, live provider verification, and structured answer contract.
+- **Selected free model:** `nvidia/nemotron-3.5-super-vl:free`. The selection is based on document understanding and JSON-schema support. Model IDs, pricing, and verification status are tracked in [MODELS.md](MODELS.md).
+- **Verification:** The live transport integration test passed with the selected free model. The generated text matched the expected response and the request completed in 1.43 seconds.
+- **Pending:** Structured answer contract and paid-model selection.
 
 ## Pending Decisions
 
-1. The answering LLM, response schema, and prompt format.
+1. The response schema and prompt format, and the paid answering model.
 2. Citation validation and unsupported-answer behavior.
 3. Querying entry point and integration test design.
