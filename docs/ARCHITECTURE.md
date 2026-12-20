@@ -1,0 +1,126 @@
+# Architecture and Design Decisions
+
+## Scope
+
+The AI Investigator answers questions about the Normandy campaign using a fixed local collection of 12 documents. Milestone 3 implements ordinary RAG. GraphRAG will be designed when its milestone requirements are available.
+
+All decisions below record what the user has approved and why. Pending details are identified explicitly.
+
+## Proposed Data Flow
+
+### Indexing
+
+```mermaid
+flowchart LR
+    A["Local documents"] --> B["Hybrid chunking"]
+    B --> C["Passages with stable IDs and metadata"]
+    C --> D["EmbeddingGemma 2 via Ollama"]
+    D --> E["Persistent vector index"]
+    C --> F["Persistent passage storage"]
+```
+
+### Querying
+
+```mermaid
+flowchart LR
+    A["User question"] --> B["EmbeddingGemma 2 via Ollama"]
+    B --> C["Vector search"]
+    D["Persistent vector index"] --> C
+    C --> E["Retrieved passage IDs"]
+    F["Persistent passage storage"] --> G["Retrieved original text"]
+    E --> G
+    G --> H["Answering LLM"]
+    H --> I["Citation validation"]
+    F --> I
+    I --> J["Answer and exact supporting quotes"]
+```
+
+## Approved Decisions
+
+### AD-001 — Hybrid Chunking
+
+- **Status:** Approved.
+- **Decision:** Split documents using paragraph boundaries, group adjacent paragraphs within a size limit, split individual oversized paragraphs, and retain overlap between adjacent passages.
+- **Detection:** A blank line separates paragraphs in the extracted text. Consecutive Markdown table rows should be kept together when they fit within the size limit.
+- **Rationale:** The corpus contains narrative battle reports and structured order-of-battle tables. Preserving paragraph and table context helps keep commanders, military units, and relationships together while limiting the amount of text per passage.
+- **Supporting metadata:** Each passage requires a stable passage ID, its parent document ID, exact source text, and the source URL.
+- **Parameters:** Use up to 250 words per passage and up to 40 words of overlap between adjacent passages. Assign each passage a stable ID consisting of the document ID and a sequential passage number. The parameters are configurable for later development experiments.
+- **Pending:** Precise word-counting and splitting rules, including preserving table context when an oversized table must be split.
+
+### AD-002 — Local Embedding Model
+
+- **Status:** Approved.
+- **Decision:** Use Google EmbeddingGemma 2 via Ollama, with the existing model tag `embeddinggemma-2:270m`.
+- **Model characteristics:** Text embedding model with 270 million parameters and a 768-dimensional default embedding space. The same model and compatible encoding configuration will be used for documents and user questions.
+- **Rationale:** The model is already installed locally, avoids external embedding API calls, and is designed for semantic search and retrieval. Reusing the existing installation simplifies setup and satisfies the local-model requirement.
+- **Verification:** The model tag was found in the local Ollama manifests. The live Ollama service could not be queried from the restricted network environment. A later real local integration test verified 768-dimensional embeddings. The relevant synthetic passage scored 0.835090 versus 0.539122 for an unrelated passage. Broader retrieval quality will be evaluated separately.
+- **Reference:** [Ollama — EmbeddingGemma 2](https://ollama.com/library/embeddinggemma-2:270m).
+
+#### Approved Embedding Module Interface
+
+- `embed_passages(passages)` prepares document-passage text for the embedding model and returns vectors in the original passage order.
+- `embed_query(question)` prepares a question for the same model and returns its query vector.
+- `_request_embeddings(texts)` is the shared internal transport and validation function. It calls Ollama's local embedding endpoint, checks the returned count and vector dimensions, and reports request or response errors.
+- Prepare each input using the model's appropriate asymmetric retrieval prefix. The passages retain their original stored text, with the prefix applied only to the model input.
+
+### AD-003 — Vector Index
+
+- **Status:** Approved.
+- **Decision:** Use FAISS through its Python interface for ordinary RAG vector retrieval.
+- **Rationale:** The collection is small, and FAISS provides focused vector search and index persistence while allowing the application to control passage metadata and retrieval behavior.
+- **Details:** The index type, similarity metric, and normalization are specified in AD-005. The result-to-passage mapping is specified in AD-006.
+- **Reference:** [FAISS documentation](https://github.com/facebookresearch/faiss/wiki/Getting-started).
+
+### AD-004 — Persistent Local Storage
+
+- **Status:** Approved.
+- **Decision:** Keep the original documents under `data/documents/`, store the passages and their metadata in `data/passages.json`, and persist the vector index and its embeddings in `data/vector_index.faiss` using FAISS's native index format.
+- **Rationale:** The small, fixed collection can be stored locally without a separate database. Loading the saved passages and index at application startup avoids recalculating embeddings on every run.
+- **Compatibility and reuse:** `passages.json` contains the ordered passage list and the source directory (relative to the output directory), chunk size, overlap, embedding model, and dimensions. If both artifacts exist and match the requested configuration, reuse them. If either is missing or the configuration differs, report an error and allow an explicit rebuild. Rebuild when changing the contents of a source collection. Stage both files before publishing and restore previous artifacts if publication fails.
+
+### AD-005 — Retrieval Strategy
+
+- **Status:** Approved.
+- **Decision:** Use cosine similarity by L2-normalizing both passage and query embeddings and searching with FAISS `IndexFlatIP`. Start with a configurable Top-K value of 5 and order results by descending similarity.
+- **Rationale:** Exact search is practical for the small collection and provides a reproducible ordinary-RAG baseline. Normalized inner products implement cosine similarity. A configurable Top-K limits the context sent to the answering model while permitting later experiments.
+- **Pending:** Verify the vector dimensions and normalization when the embedding integration is implemented. Any subsequent retrieval tuning must use development questions.
+
+### AD-006 — Index-to-Passage Mapping
+
+- **Status:** Approved.
+- **Decision:** Store the passages in `data/passages.json` in exactly the same order as their vectors are inserted into the FAISS index. Resolve each nonnegative FAISS result position to the passage at that position in the saved array. The passage's stable ID is preserved in its metadata.
+- **Reload behavior:** Load the index and passages together, and verify that the number of vectors equals the number of saved passages before allowing retrieval.
+- **Rationale:** Positional mapping avoids an additional database or lookup structure and is appropriate for the small, fixed collection. Consistent ordering and count validation reduce the risk of displaying evidence from the wrong passage.
+- **Validation:** On reload, check the saved configuration, passage schema, unique passage IDs, index dimensions, and matching vector/passage counts. Reject incomplete saved artifacts and allow explicit rebuilding.
+
+### AD-007 — Indexing Modules and Reusability
+
+- **Status:** Approved.
+- **Decision:** Divide indexing into four Python modules with the following responsibilities.
+
+| Module | Responsibility |
+|---|---|
+| `chunking.py` | Convert documents into passages, assign stable IDs, and preserve source metadata. |
+| `embeddings.py` | Convert passage texts into embedding vectors through local Ollama. Reuse the same interface for query text later. |
+| `vector_index.py` | Build, search, save, and reload the FAISS index. |
+| `indexing.py` | Coordinate the complete indexing workflow, accept a configurable document collection path and chunking parameters, and persist both outputs. |
+
+- **Data flow:** The orchestrator passes documents to chunking, passes the resulting text to the embedding module, inserts the returned vectors into the index in passage order, and saves the index and passage store together.
+- **Rationale:** Isolating the responsibilities makes the indexing pipeline testable and reusable with another collection that follows the same input schema. The modules do not depend on Normandy-specific content.
+- **Indexing interface:** `load_documents()` validates source JSON records. `_build_pipeline()` coordinates chunking, embedding, and index construction. `_load_pipeline()` restores compatible saved artifacts. `build_or_load_index()` selects the build or load path using configurable collection and output locations and chunking parameters.
+
+### AD-008 — TDD Function
+
+- **Status:** Approved.
+- **Decision:** Develop `chunk_document()` in `chunking.py` using test-driven development as required by Milestone 2.
+- **Rationale:** The function implements multiple substantive rules for splitting text, preserving source context, generating stable passage IDs, and handling boundary cases. The indexing pipeline will call this function in production, and its tests can use fixed local inputs without API access.
+- **Process:** Identify behaviors before implementation. For each selected behavior, use a separate failing-test commit and passing-implementation commit. Include at least one genuine refactoring commit and preserve the history on GitHub. The user may choose to apply TDD to additional functions after evaluating this experience.
+
+## Pending Decisions
+
+1. The precise behaviors to develop with TDD and their order.
+2. Precise interfaces and failure handling during indexing implementation.
+
+## Deferred Querying Decisions
+
+The user elected to defer the answering LLM choice until the Querying stage. Citation validation, unsupported-answer behavior, and the remaining Querying module design will also be addressed when planning that stage.

@@ -24,7 +24,7 @@ For local requirements tracking, read `docs/REQUIREMENTS.md` if it exists. Updat
 3. Before using a new tool, consult its official documentation and explain its purpose and suitability. Propose technologies for in-depth study and wait for the user's approval before conducting a deep dive.
 4. Implement one focused change at a time. Avoid unrelated changes and unnecessary complexity.
 5. Run the code and relevant tests, review the changes, and fix identified problems. Report what was tested, what failed, and what could not be verified.
-6. Update the relevant documentation and state what was completed and what comes next.
+6. Update the relevant documentation and state what was completed and what comes next. Record each approved architectural decision, its rationale, and any unresolved details in `docs/ARCHITECTURE.md`.
 
 ## Code, Testing, and Logging
 
@@ -44,6 +44,7 @@ For local requirements tracking, read `docs/REQUIREMENTS.md` if it exists. Updat
 
 - When choosing a task, propose a useful, non-trivial problem and explain the design decisions it requires.
 - Before an experiment, define a research question, success metrics, and a comparison baseline. Document run conditions, actual results, failures, and conclusions. Separate training and evaluation data where required.
+- For this exercise, build retrieval indexes exclusively from `data/documents/`. Use separate development questions, including those in `data/development/questions.json`. Reserve `data/evaluation/questions.json` for evaluation and keep expected answers, candidate documents, and the evidence map outside retrieval indexes and answer-generation prompts.
 - At the end of each milestone, verify compliance with the requirements and summarize how the solution works, its design considerations, and its limitations.
 - Before submission, verify that each exercise has a separate private GitHub repository and that the account `dk8827` has been invited. A pending invitation is sufficient.
 - Prepare explanation and demonstration notes as needed. The user explains and records each exercise personally in their own voice. AI-generated submission videos, AI narration, and synthesized speech are prohibited.
