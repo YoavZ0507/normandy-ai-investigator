@@ -112,12 +112,13 @@ Each step depends on the preceding step. Mark a step complete after verifying an
   - Refactored result mapping into `_resolve_matches()`; all 116 tests passed before and after, with no test changes. Refactor committed as `e939456`. Real-index integration passed all four checks in `integration_tests/test_retrieval.py`: Top-K ranking, matching stored metadata, exact source text, and supporting evidence for development question Q01. Top scores were 0.774750 and 0.763247. The complete unit suite passed (116/116). The TDD commits remain local pending push.
 
 ### P11 — LLM Answering (M3-04, M3-07)
-- [ ] **11.1** Choose the answering LLM and define the prompt and structured response contract. Consider local execution and the course API budget. Document the approved choice.
-  - Free model selected: `nvidia/nemotron-3.5-super-vl:free`. Track model selections and verification in [MODELS.md](MODELS.md). Live transport verification passed; the structured response contract remains pending.
+- [x] **11.1** Choose the answering LLM and define the prompt and structured response contract. Consider local execution and the course API budget. Document the approved choice.
+  - Free model selected: `nvidia/nemotron-3.5-super-vl:free`. Live transport verification passed. The approved structured response contract consists of an answer string and a citation ID array. See [MODELS.md](MODELS.md) and AD-012 in [ARCHITECTURE.md](ARCHITECTURE.md).
 - [x] **11.2** Implement `investigator/llm_client.py` with bounded requests and clear errors. Verify request and response behavior using offline test doubles.
   - Implemented `generate(prompt, model)` using OpenRouter's chat-completions endpoint, with local API key configuration, a 512-token output limit, a 60-second request timeout, and validated text responses. All 14 client unit tests and all 130 project unit tests passed.
   - Live integration passed (1/1) using one successful request to the selected free model. The expected output was `BLUE`, the response matched, and the elapsed time was 1.43 seconds. Initial configuration and restricted-network errors were resolved. See [MODELS.md](MODELS.md) for the test command and results.
 - [ ] **11.3** Implement `investigator/answering.py` to construct prompts from the user's question, retrieved passages, and stable passage IDs, and parse answers and citation IDs. Verify that evaluation answers are excluded and that insufficient or conflicting evidence is expressed explicitly.
+  - Implemented `build_prompt(question, passages)`. All seven offline tests passed, covering the original question, passage content, stable ID mapping, evidence instructions, JSON response format, empty passages, and empty questions. Evaluation-answer fields are excluded from serialized evidence. Response parsing and orchestration remain pending.
 
 ### P12 — Citation Validation (M3-06 through M3-08, R05)
 - [ ] **12.1** Implement `investigator/citations.py` to validate cited IDs against the retrieved saved passages. Derive displayed quotations and source URLs from stored passage text. Define handling of missing, invalid, and duplicate citation IDs.

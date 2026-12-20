@@ -1,0 +1,75 @@
+"""Offline unit tests for evidence-grounded prompt construction."""
+
+import json
+import unittest
+
+from investigator.answering import build_prompt
+
+
+class BuildPromptTests(unittest.TestCase):
+    def setUp(self):
+        self.question = "Who commanded VII Corps?"
+        self.passages = [
+            {
+                "passage_id": "doc_001_p001",
+                "title": "Battle of Cherbourg",
+                "text": 'The VII Corps advanced toward "Cherbourg".',
+                "score": 0.92,
+            },
+            {
+                "passage_id": "doc_002_p003",
+                "title": "Order of Battle",
+                "text": "Collins commanded VII Corps.\nThe corps was part of First Army.",
+                "score": 0.84,
+            },
+        ]
+
+    def input_data(self, prompt):
+        return json.loads(prompt.split("Input data (JSON):\n", 1)[1])
+
+    def test_includes_original_question(self):
+        prompt = build_prompt(self.question, self.passages)
+        self.assertEqual(self.input_data(prompt)["question"], self.question)
+
+    def test_includes_all_passage_texts_and_titles(self):
+        self.passages[0]["expected_answer"] = "Evaluation answer must not be included"
+        prompt = build_prompt(self.question, self.passages)
+        evidence = self.input_data(prompt)["passages"]
+        self.assertEqual(len(evidence), len(self.passages))
+        self.assertEqual([item["text"] for item in evidence], [item["text"] for item in self.passages])
+        self.assertEqual([item["title"] for item in evidence], [item["title"] for item in self.passages])
+        self.assertNotIn("Evaluation answer must not be included", prompt)
+
+    def test_preserves_passage_ids_and_their_associated_text(self):
+        prompt = build_prompt(self.question, self.passages)
+        evidence = self.input_data(prompt)["passages"]
+        self.assertEqual(
+            [(item["passage_id"], item["text"]) for item in evidence],
+            [(item["passage_id"], item["text"]) for item in self.passages],
+        )
+
+    def test_instructs_model_to_use_evidence_and_explain_uncertainty(self):
+        prompt = build_prompt(self.question, self.passages)
+        instructions = prompt.split("Input data (JSON):\n", 1)[0]
+        self.assertIn("using only the supplied passages as evidence", instructions)
+        self.assertIn("If information is missing or unclear", instructions)
+        self.assertIn("If passages disagree", instructions)
+        self.assertIn("Cite only supplied passage IDs", instructions)
+
+    def test_defines_json_response_format(self):
+        prompt = build_prompt(self.question, self.passages)
+        self.assertIn("Return only a valid JSON object", prompt)
+        self.assertIn('Response format: {"answer": "...", "citation_ids": []}', prompt)
+        self.assertIn("array of strings", prompt)
+
+    def test_handles_empty_passages(self):
+        prompt = build_prompt(self.question, [])
+        self.assertEqual(self.input_data(prompt)["passages"], [])
+        self.assertIn("explain that no evidence is available", prompt)
+        self.assertIn("Use an empty citation_ids list", prompt)
+
+    def test_rejects_empty_question(self):
+        for question in ("", " \n\t"):
+            with self.subTest(question=question):
+                with self.assertRaisesRegex(ValueError, "question must not be empty"):
+                    build_prompt(question, self.passages)
