@@ -15,7 +15,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P6 — Local embeddings | P5 | Ollama adapter returning one valid vector per passage | COMPLETED |
 | P7 — Vector index | P6 | Normalized exact FAISS retrieval, persistence, and reload verified | COMPLETED |
 | P8 — Indexing pipeline | P7 | Reusable document-to-index orchestration with local persistence and logging | COMPLETED |
-| P9 — Integration verification | P8 | All 12 documents indexed, reload reuses the index, and passage mapping verified | NOT_STARTED |
+| P9 — Integration verification | P8 | All 12 documents indexed, reload reuses the index, and passage mapping verified | COMPLETED |
 
 ## Part 2 — Implementation Steps
 
@@ -92,8 +92,11 @@ Each step depends on the preceding step. Mark a step complete after verifying an
   - [x] **8.2b** Provide an explicit indexing CLI entry point and document its usage, including the offline test command in program help (M2-07). Eight CLI unit tests passed and the real --help command was verified. Full offline suite: 103/103. Run the indexing CLI with `.venv/bin/python -m investigator.indexing`.
 
 ### P9 — Integration Verification (M3-01 through M3-04)
-- [ ] **9.1** Build the index for the fixed 12-document Normandy collection. Verify exact source text, stable unique passage IDs, one finite vector per passage, and valid vector-to-passage mapping.
-- [ ] **9.2** Restart the indexing entry point and verify it loads the existing index without embedding the documents again. Run a small search using a development question, and verify that returned passage IDs resolve to the saved original text. Run all offline unit tests and review the deliverables.
+- [x] **9.0** Verify the complete indexing workflow with mocked Ollama HTTP responses before indexing the real corpus. Five integration checks passed: ordered source passages, formatted embedding inputs, persisted artifacts, reload without embedding requests, and retrieval of the expected original passage with correct cosine scores. Run with `.venv/bin/python -m integration_tests.test_indexing_pipeline -v`. The 103 offline unit tests also passed.
+- [x] **9.1** Build the index for the fixed 12-document Normandy collection. Verify exact source text, stable unique passage IDs, one finite vector per passage, and valid vector-to-passage mapping.
+  - The real CLI indexed 12 documents into 110 passages and 110 normalized 768-dimensional vectors in 7.11s (reported by the CLI). Independently verified uniqueness, exact source substrings, complete word coverage, the 250-word limit, and the 40-word overlap limit. Two short preceding passages were entirely included in their subsequent overlapping passage; no words were lost.
+- [x] **9.2** Restart the indexing entry point and verify it loads the existing index without embedding the documents again. Run a small search using a development question, and verify that returned passage IDs resolve to the saved original text. Run all offline unit tests and review the deliverables.
+  - Reload verified on the real corpus: Action LOADED, 110 passages, 110 vectors, no embedding request, and an elapsed time displayed as 0.00s. The subsequent real retrieval check used development question Q01 only. Top-5 search returned five exact source passages. The first two contained the VII Corps commander and ranked at 0.7748 and 0.7632. Query embedding took 0.98s. All 103 offline unit tests passed.
 
 ## Later Milestones
 
