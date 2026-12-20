@@ -18,12 +18,19 @@ def retrieve(
     top_k: int = 5,
 ) -> list[dict[str, str | float]]:
     """Return ranked source passages with their metadata and similarity scores."""
+    if index.ntotal != len(passages):
+        raise ValueError("Index vector count does not match passage count")
+
     query_vector = embed_query(question)
     matches = search(index, query_vector, top_k=top_k)
     results = []
 
     for match in matches:
-        passage = passages[match["position"]]
+        position = match["position"]
+        if not isinstance(position, int) or not 0 <= position < len(passages):
+            raise ValueError(f"Invalid passage position: {position}")
+
+        passage = passages[position]
         results.append({**passage, "score": match["score"]})
 
     logger.info("Retrieved passages: requested=%d returned=%d", top_k, len(results))
