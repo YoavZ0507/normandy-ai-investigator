@@ -50,6 +50,49 @@ class LLMClientTests(unittest.TestCase):
         self.set_response(expected)
         self.assertEqual(llm_client.generate(self.prompt, self.model), expected)
 
+    def test_sends_system_instructions_history_and_custom_settings(self):
+        self.set_response('{"entities": []}')
+        history = [
+            {"role": "user", "content": "Extract entities."},
+            {"role": "assistant", "content": "Previous extraction"},
+        ]
+        expected_history = [message.copy() for message in history]
+        self.assertEqual(llm_client.generate(
+            self.prompt, self.model,
+            system_prompt="Extract military entities.",
+            history_messages=history,
+            max_tokens=2048,
+            response_format={"type": "json_object"},
+        ), '{"entities": []}')
+        body = json.loads(self.send.call_args.args[0].data)
+        self.assertEqual(body, {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": "Extract military entities."},
+                *expected_history,
+                {"role": "user", "content": self.prompt},
+            ],
+            "max_tokens": 2048,
+            "reasoning": {"enabled": False},
+            "response_format": {"type": "json_object"},
+        })
+        self.assertEqual(history, expected_history)
+
+    def test_invalid_request_options_prevent_network_call(self):
+        for options in (
+            {"max_tokens": 0}, {"max_tokens": -1}, {"max_tokens": True},
+            {"max_tokens": 1.5}, {"max_tokens": "512"},
+            {"system_prompt": 123}, {"history_messages": "history"},
+            {"history_messages": [None]}, {"history_messages": [{"role": "user"}]},
+            {"history_messages": [{"role": "tool", "content": "text"}]},
+            {"history_messages": [{"role": "assistant", "content": 42}]},
+            {"response_format": {"type": "unknown"}}, {"response_format": "json"},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    llm_client.generate(self.prompt, self.model, **options)
+        self.send.assert_not_called()
+
     def test_loads_key_from_local_env_file(self):
         self.env_file.write_text('OPENROUTER_API_KEY="file-test-key"\n')
         self.set_response("Example answer")
@@ -169,3 +212,26 @@ class LLMClientTests(unittest.TestCase):
         with self.assertLogs(llm_client.logger, level="WARNING") as logs:
             self.assertEqual(llm_client.generate(self.prompt, self.model), "Partial answer")
         self.assertIn("output-token limit: max_tokens=512", "\n".join(logs.output))
+
+    def test_rejects_truncated_output_when_requested(self):
+        payload = {"choices": [{"finish_reason": "length", "message": {"content": "Partial extraction"}}]}
+        self.send.return_value = io.BytesIO(json.dumps(payload).encode())
+        with self.assertLogs(llm_client.logger, level="WARNING") as logs:
+            with self.assertRaisesRegex(RuntimeError, "truncated"):
+                llm_client.generate(self.prompt, self.model, max_tokens=2048, reject_truncated=True)
+        self.assertIn("output-token limit: max_tokens=2048", "\n".join(logs.output))
+
+    def test_logs_exclude_system_instructions_and_history(self):
+        self.set_response("Example extraction")
+        with self.assertLogs(llm_client.logger, level="INFO") as logs:
+            llm_client.generate(
+                self.prompt, self.model,
+                system_prompt="private system instructions",
+                history_messages=[{"role": "user", "content": "private history"}],
+                max_tokens=2048,
+            )
+        output = "\n".join(logs.output)
+        self.assertNotIn("private system instructions", output)
+        self.assertNotIn("private history", output)
+        self.assertIn("messages=3", output)
+        self.assertIn("max_tokens=2048", output)

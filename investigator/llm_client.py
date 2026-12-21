@@ -29,19 +29,54 @@ def _api_key() -> str:
     return key
 
 
-def generate(prompt: str, model: str) -> str:
+def generate(
+    prompt: str,
+    model: str,
+    *,
+    system_prompt: str | None = None,
+    history_messages: list[dict[str, str]] | None = None,
+    max_tokens: int = MAX_OUTPUT_TOKENS,
+    response_format: dict[str, str] | None = None,
+    reject_truncated: bool = False,
+) -> str:
     """Send one bounded chat-completions request and return its text."""
-    if not prompt.strip():
+    if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must not be empty")
-    if not model.strip():
+    if not isinstance(model, str) or not model.strip():
         raise ValueError("model must not be empty")
+    if type(max_tokens) is not int or max_tokens <= 0:
+        raise ValueError("max_tokens must be a positive integer")
+    if system_prompt is not None and not isinstance(system_prompt, str):
+        raise ValueError("system_prompt must be a string")
+    if history_messages is not None and not isinstance(history_messages, list):
+        raise ValueError("history_messages must be a list")
+    if response_format is not None and response_format not in (
+        {"type": "text"}, {"type": "json_object"}
+    ):
+        raise ValueError("response_format must request text or a JSON object")
+
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    for message in history_messages or []:
+        if (
+            not isinstance(message, dict)
+            or set(message) != {"role", "content"}
+            or message["role"] not in ("system", "user", "assistant")
+            or not isinstance(message["content"], str)
+        ):
+            raise ValueError("history_messages must contain valid text chat messages")
+        messages.append(message)
+    messages.append({"role": "user", "content": prompt})
 
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "messages": messages,
+        "max_tokens": max_tokens,
         "reasoning": {"enabled": False},
     }
+    if response_format is not None:
+        body["response_format"] = response_format
     request = Request(
         OPENROUTER_URL,
         data=json.dumps(body).encode("utf-8"),
@@ -54,8 +89,8 @@ def generate(prompt: str, model: str) -> str:
 
     start = time.monotonic()
     logger.info(
-        "OpenRouter generation request: model=%s prompt_chars=%d max_tokens=%d timeout=%ds reasoning_enabled=false",
-        model, len(prompt), MAX_OUTPUT_TOKENS, REQUEST_TIMEOUT_SECONDS,
+        "OpenRouter generation request: model=%s prompt_chars=%d messages=%d max_tokens=%d timeout=%ds reasoning_enabled=false",
+        model, len(prompt), len(messages), max_tokens, REQUEST_TIMEOUT_SECONDS,
     )
     status = None
     try:
@@ -96,7 +131,9 @@ def generate(prompt: str, model: str) -> str:
         )
 
     if choice.get("finish_reason") == "length":
-        logger.warning("OpenRouter reached the configured output-token limit: max_tokens=%d", MAX_OUTPUT_TOKENS)
+        logger.warning("OpenRouter reached the configured output-token limit: max_tokens=%d", max_tokens)
+        if reject_truncated:
+            raise RuntimeError("OpenRouter response was truncated by the output-token limit")
 
     if not isinstance(content, str) or not content.strip():
         logger.error("OpenRouter returned no generated text: elapsed=%.2fs", time.monotonic() - start)
