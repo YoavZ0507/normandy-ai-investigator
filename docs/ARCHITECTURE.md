@@ -248,7 +248,9 @@ flowchart LR
 - **Status:** Approved.
 - **Decision:** Use LightRAG's local NetworkX/GraphML graph storage. Keep its supporting vector, key-value, and document-status artifacts in a local project storage directory using file-backed implementations.
 - **Rationale:** The fixed collection has 12 documents and 110 passages. Local file-based storage avoids operating a separate database server and supports inspecting and persisting the graph for this exercise.
-- **Pending:** Choose the local storage path and verify persistence, reload, and provenance with the selected LightRAG package version. The vector backend is approved in AD-027.
+- **Implementation:** `data/graph/` is the default workspace directory. `create_client()` in `investigator/lightrag_client.py` configures NetworkX, FAISS, and JSON-backed key-value, configuration, and document-status storage. `open_client(client)` uses an asynchronous context manager to initialize and finalize the storages on the same event loop. Create a fresh client for each opening of a workspace.
+- **Verification:** Real local storages initialized, finalized, and reopened in a temporary workspace. The configuration and a test cache record survived reopening; the ordinary vector-index fixture was preserved. A separate smoke check initialized and finalized all 13 storages twice using LightRAG's actual cached tokenizer, with model HTTP calls disabled.
+- **Pending:** Verify persistence and reload of populated graph and vector data, graph provenance, and complete ingestion behavior.
 
 ### AD-020 — Shared Local Embedding Model
 
@@ -257,7 +259,8 @@ flowchart LR
 - **Rationale:** Reusing the verified local embedding model keeps semantic representation comparable across retrieval methods and avoids introducing a paid embedding dependency. LightRAG's embedding indexes will be built for its own entities, relationships, and chunks.
 - **Implementation:** `investigator/lightrag_embeddings.py` exposes `embed_for_lightrag(texts, context)`. It applies the document prefix (`title: none | text: ...`) to indexed graph content without a separate title, or the existing question-answering query prefix to search queries. It uses the shared `request_embeddings()` transport through `asyncio.to_thread` and returns an ordered, finite `float32` NumPy matrix of shape `(N, 768)`, including `(0, 768)` for an empty batch. Ordinary RAG's passage and query formatting remain compatible.
 - **Verification:** Six adapter tests passed, including the actual LightRAG `EmbeddingFunc` interface with mocked Ollama responses. All 196 unit tests and 15 offline integration tests passed.
-- **Pending:** Bind the adapter to the LightRAG client, verify local vector storage compatibility and conduct the live graph extraction pilot.
+- **Client binding:** `create_client()` binds the adapter as a 768-dimensional `EmbeddingFunc` with asymmetric query/document support and explicit model identity. Local FAISS storage initialization and embedding-space baseline creation succeeded. Initial embedding batch size is 10, model-call concurrency is one per role, embedding concurrency is one, and document insertion concurrency is one. The final role-specific output limits will be assessed in the extraction pilot.
+- **Pending:** Verify populated vector storage and conduct the live graph extraction pilot.
 
 ### AD-021 — LightRAG Hybrid Retrieval
 
@@ -270,6 +273,7 @@ flowchart LR
 
 - **Status:** Approved, subject to local availability and compatibility verification.
 - **Decision:** Use the NVIDIA Nemotron 3.5 Super VL tokenizer matching the selected answering model for evidence-token counting in both Ordinary RAG and GraphRAG. Obtain the tokenizer assets from the official model repository and use them locally. If the corresponding tokenizer cannot be obtained or used, choose one shared fallback tokenizer and explicitly label its counts as estimates, as the assignment permits.
+- **Internal LightRAG tokenizer:** The user approved using LightRAG's default `o200k_base` tokenizer for its internal processing. Downloaded the 3,613,922-byte public vocabulary into LightRAG's default local cache (`~/.tiktoken_cache`) and verified encode/decode and real client initialization. This is internal processing configuration. The shared evidence allowance and reported evidence-token counts will use the common tokenizer specified above.
 - **Rationale:** The answering model's tokenizer is the most direct way to count its input evidence. Sharing the tokenizer and counting rules gives both retrieval methods the same evidence allowance.
 - **Pending:** Verify tokenizer asset availability, compatibility with the served model, local loading, and the selected tokenizer's corpus count. Define evidence serialization and enforce the 2,000-token limit in both methods.
 - **Reference:** [NVIDIA model repository](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16).
