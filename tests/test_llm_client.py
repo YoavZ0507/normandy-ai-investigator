@@ -41,6 +41,7 @@ class LLMClientTests(unittest.TestCase):
             "model": self.model,
             "messages": [{"role": "user", "content": self.prompt}],
             "max_tokens": 512,
+            "reasoning": {"enabled": False},
         })
         self.assertEqual(self.send.call_args.kwargs["timeout"], 60)
 
@@ -124,3 +125,47 @@ class LLMClientTests(unittest.TestCase):
         self.assertNotIn("private generated text", output)
         self.assertIn(self.model, output)
         self.assertIn("elapsed=", output)
+
+    def test_logs_response_metadata_and_usage(self):
+        payload = {
+            "id": "gen-test-123",
+            "model": self.model,
+            "provider": "Test provider",
+            "choices": [{"finish_reason": "stop", "message": {"content": "Example answer"}}],
+            "usage": {
+                "prompt_tokens": 124, "completion_tokens": 24, "total_tokens": 148, "cost": 0,
+                "completion_tokens_details": {"reasoning_tokens": 0},
+            },
+        }
+        response = io.BytesIO(json.dumps(payload).encode())
+        response.status = 200
+        self.send.return_value = response
+
+        with self.assertLogs(llm_client.logger, level="INFO") as logs:
+            self.assertEqual(llm_client.generate(self.prompt, self.model), "Example answer")
+
+        output = "\n".join(logs.output)
+        for expected in (
+            f"prompt_chars={len(self.prompt)}", "max_tokens=512", "timeout=60s", "reasoning_enabled=false", "status=200",
+            "generation_id=gen-test-123", f"served_model={self.model}", "provider=Test provider",
+            "finish_reason=stop", "response_chars=14", "input_tokens=124", "output_tokens=24", "total_tokens=148", "reasoning_tokens=0", "cost_credits=0",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, output)
+
+    def test_logs_http_failure_and_elapsed_time(self):
+        self.send.side_effect = HTTPError(llm_client.OPENROUTER_URL, 429, "Rate limit", {}, None)
+        with self.assertLogs(llm_client.logger, level="ERROR") as logs:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                llm_client.generate(self.prompt, self.model)
+        output = "\n".join(logs.output)
+        self.assertIn("HTTP 429", output)
+        self.assertIn("elapsed=", output)
+
+    def test_logs_output_limit_warning(self):
+        payload = {"choices": [{"finish_reason": "length", "message": {"content": "Partial answer"}}]}
+        self.send.return_value = io.BytesIO(json.dumps(payload).encode())
+
+        with self.assertLogs(llm_client.logger, level="WARNING") as logs:
+            self.assertEqual(llm_client.generate(self.prompt, self.model), "Partial answer")
+        self.assertIn("output-token limit: max_tokens=512", "\n".join(logs.output))

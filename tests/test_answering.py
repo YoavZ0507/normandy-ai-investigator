@@ -96,6 +96,19 @@ class ParseResponseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "not valid JSON"):
                     parse_response(response)
 
+    def test_logs_json_error_location_without_response_text(self):
+        response = '{"answer": "private incomplete answer'
+        with self.assertLogs(answering.logger, level="ERROR") as logs:
+            with self.assertRaisesRegex(ValueError, "not valid JSON"):
+                parse_response(response)
+
+        output = "\n".join(logs.output)
+        self.assertIn("line=1", output)
+        self.assertIn("column=12", output)
+        self.assertIn(f"response_chars={len(response)}", output)
+        self.assertIn("markdown_fence=False", output)
+        self.assertNotIn("private incomplete answer", output)
+
     def test_rejects_non_object_json(self):
         for payload in ([], "answer", 42, None):
             with self.subTest(payload=payload):

@@ -49,8 +49,14 @@ def parse_response(response: str) -> dict[str, str | list[str]]:
     """Parse a JSON answer and validate its required fields."""
     try:
         payload = json.loads(response)
-    except (json.JSONDecodeError, TypeError):
-        logger.error("Model response is not valid JSON")
+    except json.JSONDecodeError as exc:
+        logger.error(
+            "Model response is not valid JSON: error=%s line=%d column=%d position=%d response_chars=%d markdown_fence=%s",
+            exc.msg, exc.lineno, exc.colno, exc.pos, len(exc.doc), exc.doc.lstrip().startswith("```"),
+        )
+        raise ValueError("Model response is not valid JSON") from None
+    except TypeError:
+        logger.error("Model response is not valid JSON: unsupported input type")
         raise ValueError("Model response is not valid JSON") from None
 
     if not isinstance(payload, dict):
