@@ -1,34 +1,62 @@
 [
   {
     "question_id": "Q02",
-    "expected_answer": "The 3rd Canadian Infantry Division, the British 59th (Staffordshire) Infantry Division, and the British 3rd Infantry Division participated in the attack under I Corps."
+    "expected_answer": "The 3rd Canadian Infantry Division, the British 59th (Staffordshire) Infantry Division, and the British 3rd Infantry Division participated in the attack under I Corps.",
+    "supporting_passage_ids": [
+      "doc_a93c234a396b_p004"
+    ]
   },
   {
     "question_id": "Q03",
-    "expected_answer": "The German counterattack aimed to capture Mortain and seize Avranches, thereby cutting the corridor through which Patton's American armored forces had advanced into Brittany."
+    "expected_answer": "The German counterattack aimed to capture Mortain and seize Avranches, thereby cutting the corridor through which Patton's American armored forces had advanced into Brittany.",
+    "supporting_passage_ids": [
+      "doc_03cebd2570ab_p004"
+    ]
   },
   {
     "question_id": "Q05",
-    "expected_answer": "The chain of command was US First Army (Lt. Gen. Omar N. Bradley), VII Corps (Maj. Gen. J. Lawton Collins), 82nd Airborne Division (Maj. Gen. Matthew B. Ridgway, spelled Ridgeway in the source), and 505th Parachute Infantry Regiment (Col. William E. Ekman). The regiment's 3rd Battalion liberated Sainte-Mère-Église."
+    "expected_answer": "The chain of command was US First Army (Lt. Gen. Omar N. Bradley), VII Corps (Maj. Gen. J. Lawton Collins), 82nd Airborne Division (Maj. Gen. Matthew B. Ridgway, spelled Ridgeway in the source), and 505th Parachute Infantry Regiment (Col. William E. Ekman). The regiment's 3rd Battalion liberated Sainte-Mère-Église.",
+    "supporting_passage_ids": [
+      "doc_5ed8eb60733e_p002",
+      "doc_89c504b60ae7_p003"
+    ]
   },
   {
     "question_id": "Q06",
-    "expected_answer": "General H. D. Crerar commanded the First Canadian Army, Guy Simonds commanded the 2nd Canadian Corps, and General Maczek commanded the 1st Polish Armored Division, which fought at Mont Ormel."
+    "expected_answer": "General H. D. Crerar commanded the First Canadian Army, Guy Simonds commanded the 2nd Canadian Corps, and General Maczek commanded the 1st Polish Armored Division, which fought at Mont Ormel.",
+    "supporting_passage_ids": [
+      "doc_05a0e6031d15_p005",
+      "doc_e4bcc1951453_p001",
+      "doc_e4bcc1951453_p002"
+    ]
   },
   {
     "question_id": "Q08",
-    "expected_answer": "Montgomery maintained that the primary purpose was to draw German armored forces into the Caen sector so the Americans could break out in the west. The offensives also had territorial objectives, including capturing Caen and advancing beyond it. The accounts report continuing disagreement over their aims, including Eisenhower's criticism of the failure to break out around Caen. The collection does not establish a single, undisputed interpretation of their purpose."
+    "expected_answer": "Montgomery maintained that the primary purpose was to draw German armored forces into the Caen sector so the Americans could break out in the west. The offensives also had territorial objectives, including capturing Caen and advancing beyond it. The accounts report continuing disagreement over their aims, including Eisenhower's criticism of the failure to break out around Caen. The collection does not establish a single, undisputed interpretation of their purpose.",
+    "supporting_passage_ids": [
+      "doc_05a0e6031d15_p008",
+      "doc_a93c234a396b_p004",
+      "doc_5f32f19a71db_p003"
+    ]
   },
   {
     "question_id": "Q09",
-    "expected_answer": "Kurt Meyer succeeded Fritz Witt as commander of the 12th SS Panzer Division. Meyer is identified in command during Operation Charnwood in July 1944, but the collection does not establish the exact date on which he took command."
+    "expected_answer": "Kurt Meyer succeeded Fritz Witt as commander of the 12th SS Panzer Division. Meyer is identified in command during Operation Charnwood in July 1944, but the collection does not establish the exact date on which he took command.",
+    "supporting_passage_ids": [
+      "doc_93f09c5ed238_p005",
+      "doc_a93c234a396b_p008"
+    ]
   },
   {
     "question_id": "Q10",
-    "expected_answer": "The collection does not specify the Panzer Lehr Division's fuel consumption on the first day of Operation Cobra."
+    "expected_answer": "The collection does not specify the Panzer Lehr Division's fuel consumption on the first day of Operation Cobra.",
+    "supporting_passage_ids": []
   },
   {
     "question_id": "Q11",
-    "expected_answer": "The collection describes radio communications used by American artillery observers during the defense of Hill 314, but does not specify the radio model."
+    "expected_answer": "The collection describes radio communications used by American artillery observers during the defense of Hill 314, but does not specify the radio model.",
+    "supporting_passage_ids": [
+      "doc_03cebd2570ab_p005"
+    ]
   }
 ]
