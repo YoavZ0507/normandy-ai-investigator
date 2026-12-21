@@ -60,7 +60,7 @@ flowchart LR
 
 - `embed_passages(passages)` prepares document-passage text for the embedding model and returns vectors in the original passage order.
 - `embed_query(question)` prepares a question for the same model and returns its query vector.
-- `_request_embeddings(texts)` is the shared internal transport and validation function. It calls Ollama's local embedding endpoint, checks the returned count and vector dimensions, and reports request or response errors.
+- `request_embeddings(texts)` is the shared transport and validation function, exposed for both retrieval methods. It calls Ollama's local embedding endpoint, checks the returned count and vector dimensions, and reports request or response errors.
 - Prepare each input using the model's appropriate asymmetric retrieval prefix. The passages retain their original stored text, with the prefix applied only to the model input.
 
 ### AD-003 — Vector Index
@@ -255,7 +255,9 @@ flowchart LR
 - **Status:** Approved.
 - **Decision:** Use the existing Ollama model `embeddinggemma-2:270m` for LightRAG entity, relationship, and chunk embeddings, with 768 output dimensions.
 - **Rationale:** Reusing the verified local embedding model keeps semantic representation comparable across retrieval methods and avoids introducing a paid embedding dependency. LightRAG's embedding indexes will be built for its own entities, relationships, and chunks.
-- **Pending:** Adapt the existing Ollama embedding request to the LightRAG embedding-function interface and verify its input conventions, batch handling, dimensions, and local vector storage compatibility.
+- **Implementation:** `investigator/lightrag_embeddings.py` exposes `embed_for_lightrag(texts, context)`. It applies the document prefix (`title: none | text: ...`) to indexed graph content without a separate title, or the existing question-answering query prefix to search queries. It uses the shared `request_embeddings()` transport through `asyncio.to_thread` and returns an ordered, finite `float32` NumPy matrix of shape `(N, 768)`, including `(0, 768)` for an empty batch. Ordinary RAG's passage and query formatting remain compatible.
+- **Verification:** Six adapter tests passed, including the actual LightRAG `EmbeddingFunc` interface with mocked Ollama responses. All 196 unit tests and 15 offline integration tests passed.
+- **Pending:** Bind the adapter to the LightRAG client, verify local vector storage compatibility and conduct the live graph extraction pilot.
 
 ### AD-021 — LightRAG Hybrid Retrieval
 

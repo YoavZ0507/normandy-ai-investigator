@@ -24,7 +24,7 @@ def embed_passages(passages: list[dict[str, str]]) -> list[list[float]]:
         f"title: {passage['title']} | text: {passage['text']}"
         for passage in passages
     ]
-    return _request_embeddings(texts)
+    return request_embeddings(texts)
 
 
 def embed_query(question: str) -> list[float]:
@@ -33,10 +33,10 @@ def embed_query(question: str) -> list[float]:
         raise ValueError("question must not be empty")
 
     text = f"task: question answering | query: {question.strip()}"
-    return _request_embeddings([text])[0]
+    return request_embeddings([text])[0]
 
 
-def _request_embeddings(texts: list[str]) -> list[list[float]]:
+def request_embeddings(texts: list[str]) -> list[list[float]]:
     """Return one validated embedding per input text, in input order."""
     if not texts:
         return []
