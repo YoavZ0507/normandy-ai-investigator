@@ -187,11 +187,137 @@ flowchart LR
 - **Status:** Approved.
 - **Decision:** Use LightRAG (`lightrag-hku`) for GraphRAG construction and retrieval.
 - **Rationale:** LightRAG provides graph extraction, entity and relationship retrieval, persistent storage, and retrieval-only capabilities. It fits the small fixed Normandy corpus and is the implementation suggested by the assignment. The project can reuse its existing answer generation and citation validation components.
-- **Pending:** Input passage mapping, extraction schema, extraction model and budget, local storage backend, retrieval mode, tokenizer and shared evidence limit, package version, and integration design.
+- **Pending:** Extraction model quality and indexing budget, package version, and implementation verification.
 - **References:** [LightRAG paper](https://arxiv.org/abs/2410.05779) and [Python core documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md).
+
+### AD-016 — Shared Passage Collection
+
+- **Status:** Approved.
+- **Decision:** Build the LightRAG graph from the existing 110 saved passages in `data/passages.json`, preserving their original document associations, text, source URLs, and stable passage IDs. Use an ingestion adapter and explicit provenance mapping if LightRAG assigns internal chunk identifiers.
+- **Rationale:** Both retrieval methods should use the same evidence granularity and original source references. Reusing the established chunking avoids unnecessary reprocessing and allows direct comparison of retrieved passage IDs against the previously prepared evaluation data.
+- **Pending:** Verify the chosen LightRAG version's custom-chunk ingestion and provenance mapping before building the full graph.
+
+### AD-017 — Military Knowledge Graph Schema
+
+- **Status:** Approved.
+- **Decision:** Guide LightRAG entity and relationship extraction using the following domain vocabulary.
+
+| Entity type | Meaning |
+|---|---|
+| `PERSON` | A commander or other relevant person. |
+| `MILITARY_UNIT` | A military formation or unit. |
+| `MILITARY_OPERATION` | A battle, campaign, or military operation. |
+| `LOCATION` | A relevant geographic location. |
+| `MONTH_YEAR` | A month and year, such as June 1944. |
+| `COUNTRY` | A country associated with a force or coalition. |
+| `ARMED_FORCE` | A national military service or armed organization. |
+| `COALITION` | A wartime coalition, such as the Allies or Axis. |
+| `OTHER` | Another relevant entity that does not fit the specific types. |
+
+| Relationship | Meaning |
+|---|---|
+| `COMMANDS` | A person commands a military unit. |
+| `SUBORDINATE_TO` | A military unit reports to another military unit. |
+| `PARTICIPATED_IN` | A unit or person participates in an operation. |
+| `ATTACKED` | A military unit attacks a target. |
+| `DEFENDED` | A military unit defends a target. |
+| `CAPTURED` | A military unit captures a target. |
+| `OCCURRED_AT` | An operation takes place at a location. |
+| `OCCURRED_IN` | An operation takes place during a month and year. |
+| `SUCCEEDED` | A person succeeds another person in command. |
+| `BELONGS_TO_FORCE` | A military unit belongs to an armed force. |
+| `FORCE_OF` | An armed force belongs to a country. |
+| `MEMBER_OF_COALITION` | A country is affiliated with a wartime coalition. |
+
+- **Temporal resolution:** Represent graph dates at month-year precision and retain supported temporal context in relationship descriptions. Preserve the original passage text at its original precision for citation and evidence display.
+- **Rationale:** The schema captures command hierarchy, battlefield activity, nationality, and coalition affiliation within the approved research scope. Distinguishing operational subordination from national and coalition affiliation helps avoid conflating those relationships.
+- **Pending:** Implement extraction guidance using the selected LightRAG version and verify the extracted entity types, relationship descriptions, temporal precision, and provenance on a small sample before processing the full collection.
+
+### AD-018 — Shared Language Model
+
+- **Status:** Approved shared answering-model requirement; extraction-model trial pending.
+- **Decision:** Ordinary RAG and GraphRAG use the same answering model and answer instructions. The initially selected model is `nvidia/nemotron-3.5-super-vl:free`. Use this model for the initial LightRAG entity and relationship extraction trial as well.
+- **Rationale:** Holding the answering model and instructions constant permits comparison of the retrieval methods. Using the existing model for the extraction trial reuses the verified OpenRouter integration.
+- **Pending:** Confirm extraction quality, appropriate extraction output limits, and free-tier request capacity on a small sample before indexing all 110 passages. Any later answering-model change applies to both retrieval methods. The final reasoning setting remains open.
+
+### AD-019 — Local Graph Storage
+
+- **Status:** Approved.
+- **Decision:** Use LightRAG's local NetworkX/GraphML graph storage. Keep its supporting vector, key-value, and document-status artifacts in a local project storage directory using file-backed implementations.
+- **Rationale:** The fixed collection has 12 documents and 110 passages. Local file-based storage avoids operating a separate database server and supports inspecting and persisting the graph for this exercise.
+- **Pending:** Choose the local storage path and verify persistence, reload, and provenance with the selected LightRAG package version. The vector backend is approved in AD-027.
+
+### AD-020 — Shared Local Embedding Model
+
+- **Status:** Approved.
+- **Decision:** Use the existing Ollama model `embeddinggemma-2:270m` for LightRAG entity, relationship, and chunk embeddings, with 768 output dimensions.
+- **Rationale:** Reusing the verified local embedding model keeps semantic representation comparable across retrieval methods and avoids introducing a paid embedding dependency. LightRAG's embedding indexes will be built for its own entities, relationships, and chunks.
+- **Pending:** Adapt the existing Ollama embedding request to the LightRAG embedding-function interface and verify its input conventions, batch handling, dimensions, and local vector storage compatibility.
+
+### AD-021 — LightRAG Hybrid Retrieval
+
+- **Status:** Approved.
+- **Decision:** Use LightRAG's `hybrid` query mode for GraphRAG retrieval, combining entity-focused local retrieval and relationship-focused global retrieval. Extract the retrieved evidence and pass it to the project's common answering and citation pipeline.
+- **Rationale:** Hybrid retrieval exploits both levels of the knowledge graph and provides the graph-based comparison method for the existing Ordinary RAG vector retrieval.
+- **Pending:** Verify the retrieved entities, relationships, supporting passage IDs, and graph inspection output on development questions.
+
+### AD-022 — Shared Answering-Model Tokenizer
+
+- **Status:** Approved, subject to local availability and compatibility verification.
+- **Decision:** Use the NVIDIA Nemotron 3.5 Super VL tokenizer matching the selected answering model for evidence-token counting in both Ordinary RAG and GraphRAG. Obtain the tokenizer assets from the official model repository and use them locally. If the corresponding tokenizer cannot be obtained or used, choose one shared fallback tokenizer and explicitly label its counts as estimates, as the assignment permits.
+- **Rationale:** The answering model's tokenizer is the most direct way to count its input evidence. Sharing the tokenizer and counting rules gives both retrieval methods the same evidence allowance.
+- **Pending:** Verify tokenizer asset availability, compatibility with the served model, local loading, and the selected tokenizer's corpus count. Define evidence serialization and enforce the 2,000-token limit in both methods.
+- **Reference:** [NVIDIA model repository](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16).
+
+### AD-023 — Graph-Aware Answering Evidence
+
+- **Status:** Approved.
+- **Decision:** GraphRAG supplies both relevant graph relationships and their original supporting passages to the common answering module. Include relationship descriptions, entity identifiers or names, and mapped stable passage IDs where needed to establish provenance. The original passage text remains the authoritative source for displayed quotations and citation validation.
+- **Rationale:** Graph relationships expose connections across documents and their source passages let the answering model ground its claims in the original evidence. Both methods retain the same answering model and fixed answer instructions.
+- **Constraint:** Graph descriptions, source labels, passage IDs, and original passage text all count toward the shared 2,000-token evidence allowance. The evidence budget must preserve the connection between a selected relationship and its supporting source evidence.
+- **Pending:** Define the shared evidence serialization and implement the selection strategy approved in AD-024.
+
+### AD-024 — Relevance-Ordered Evidence Budget
+
+- **Status:** Approved; detailed relevance ranking remains open.
+- **Decision:** Select evidence by relevance to the question up to a shared 2,000-token limit, measured on the final serialized evidence with the same tokenizer. For GraphRAG, retain relationships together with their supporting original passages and deduplicate repeated passages. Preserve complete original evidence passages when selecting evidence.
+- **Rationale:** Relevance ordering prioritizes useful evidence under the instructor's allowance. Keeping graph relationships and source evidence together preserves traceability and permits citation validation.
+- **Pending:** Define how relevance order is derived from the two retrievers, including ordering of graph relationships and supporting passages and a deterministic tie-breaking policy. Define the evidence representation and handling of items that cannot fit the remaining budget. Verify that question and fixed answer instructions are excluded from evidence-token accounting.
+
+### AD-025 — GraphRAG Module Boundaries
+
+- **Status:** Approved.
+- **Decision:** Add four modules to the existing application, with responsibilities as follows.
+
+| Module | Responsibility |
+|---|---|
+| `lightrag_client.py` | Configure and initialize LightRAG, local storage, and existing model adapters. |
+| `graph_indexing.py` | Ingest the saved passages, build and persist the graph, and preserve passage provenance. |
+| `graph_retrieval.py` | Execute Hybrid retrieval, resolve LightRAG's graph and chunk references to original passage IDs, and return graph-aware evidence. |
+| `evidence_budget.py` | Serialize, count, and select evidence under the shared allowance for both retrieval methods. |
+
+- **Indexing flow:** The saved passages are passed to `graph_indexing.py`, which uses `lightrag_client.py` to perform extraction, embedding, and storage. The LLM and embedding adapters reuse the existing OpenRouter and Ollama integrations with appropriate role-specific request settings.
+- **Querying flow:** `querying.py` invokes either `retrieval.py` or `graph_retrieval.py`, applies `evidence_budget.py`, and calls the common `answering.py` and `citations.py`. Pass only the evidence selected under the budget to answering and citation validation. Keep graph relationship-to-passage provenance available for inspection in the CLI.
+- **Rationale:** Distinct construction, retrieval, evidence selection, and answering responsibilities allow focused offline tests and reuse of the verified Ordinary RAG workflow.
+
+### AD-026 — CLI Retrieval Method Selection
+
+- **Status:** Approved.
+- **Decision:** Offer Ordinary RAG and GraphRAG selection when starting the interactive CLI. Also provide a command-line method argument for automated runs. Keep the selected method for subsequent questions in the session and continue to support exit and recoverable query errors.
+- **Rationale:** Interactive selection meets the assignment's usability requirement, while an explicit method argument enables controlled and repeatable evaluation.
+- **Pending:** Implement and verify the selection flow, progress output, evidence-token count and tokenizer name, and graph provenance display.
+
+### AD-027 — LightRAG FAISS Vector Storage
+
+- **Status:** Approved.
+- **Decision:** Configure LightRAG with its built-in `FaissVectorDBStorage` for local vector storage. Let LightRAG manage its own entity, relationship, and chunk vector indexes; retain the existing Ordinary RAG passage index separately.
+- **Rationale:** Both retrieval methods use the same vector-search technology and existing local FAISS dependency. The LightRAG-provided storage adapter handles its own index metadata and lifecycle without introducing a separate database service.
+- **Pending:** Verify dependency compatibility, local persistence and reload, and retrieval results for the selected stable LightRAG package version.
+- **Reference:** [LightRAG FAISS storage documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md#using-faiss-storage).
 
 ## Open Questions
 
 1. The paid answering model.
-2. Real-corpus querying evaluation design and GraphRAG CLI integration.
+2. Define the relevance ordering and evidence-selection details under the 2,000-token allowance (AD-024).
 3. Should reasoning default to enabled or disabled in the completed system? Ask the user again before finalizing the system configuration. Review answer quality on multi-document and conflicting-evidence questions alongside response latency, token usage, and truncation risk. The current disabled setting is provisional.
+4. Verify the extraction trial, estimate the full-graph call count and budget, and decide the extraction run settings before processing all passages.
