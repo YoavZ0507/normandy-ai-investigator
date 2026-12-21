@@ -148,6 +148,8 @@ flowchart LR
 - **Implementation:** `investigator/llm_client.py` exposes `generate(prompt, model)` using Python's standard-library HTTP client. It reads `OPENROUTER_API_KEY` from the environment or local `.env`, limits output to 512 tokens, sets a 60-second request timeout, and returns the generated text. The transport is verified with offline unit tests.
 - **Selected free model:** `nvidia/nemotron-3.5-super-vl:free`. The selection is based on document understanding and JSON-schema support. Model IDs, pricing, and verification status are tracked in [MODELS.md](MODELS.md).
 - **Verification:** The live transport integration test passed with the selected free model. The generated text matched the expected response and the request completed in 1.43 seconds.
+- **Communication logging:** Record the requested model, prompt length, timeout, output-token limit, response HTTP status, generation ID, served model, provider, finish reason, elapsed time, and available token usage and cost. Log request failures with elapsed time. The usage metadata is read from the response under OpenRouter's [usage accounting](https://openrouter.ai/docs/cookbook/administration/usage-accounting) contract. The diagnostic logging is verified offline, with credentials, raw prompts, and generated text excluded.
+- **Reasoning trial:** Send `reasoning: {"enabled": false}` for the current smoke-test attempt. Q01 initially exhausted the 512-token output limit with default reasoning and produced invalid JSON. With reasoning disabled and the same prompt and limit, the full live smoke check passed using 63 completion tokens and two validated citations. The client logs reasoning-token counts and a warning on output-limit truncation, and the parser records JSON error location and Markdown-fence detection. The permanent setting remains pending the user's independent run and review. See [MODELS.md](MODELS.md) for measured results.
 - **Pending:** Paid-model selection.
 
 ### AD-012 — Answering Prompt and Response Contract
@@ -159,7 +161,7 @@ flowchart LR
 - **Response validation:** `parse_response` validates the JSON syntax, object structure, required fields, and nonempty string values. It returns the two required fields and raises a descriptive `ValueError` for malformed model output. The querying CLI will catch the error, report it, and allow another question.
 - **Rationale:** This contract preserves the retrieved evidence and enables deterministic parsing and source validation independently of the model provider.
 - **Orchestration:** `answer_question` passes the constructed prompt and requested model to the language model client, parses its response, and propagates transport or validation errors to the caller. Six offline orchestration tests passed using a mocked model call and the real prompt builder and parser.
-- **Pending:** Live evidence-grounded answering verification.
+- **Live verification:** All three answering integration scenarios passed using the selected free model and synthetic passages. They covered supported answers, conflicting evidence, and missing information with the expected citation IDs. Results are recorded in [MODELS.md](MODELS.md).
 
 ### AD-013 — Citation Resolution
 
@@ -178,8 +180,18 @@ flowchart LR
 - **Rationale:** Loading the index once supports repeated questions without rebuilding embeddings. Keeping answer orchestration, presentation, and session handling separate permits deterministic testing and prepares the CLI for the future GraphRAG retrieval method.
 - **Verification:** Sixteen querying unit tests and two CLI integration tests passed. The integration tests use real saved FAISS artifacts and all production querying components with mocked model HTTP responses. A startup and exit smoke check also reused the actual Normandy index containing 110 passages.
 - **Entry point:** `.venv/bin/python -m investigator.querying`
+- **Integration layers:** The querying-only integration exercises the production retrieval, answering, transport, citation, and display modules with a prepared FAISS fixture. The full-system integration builds a temporary index from the fixed Normandy documents and runs the CLI with all four development questions. Both mock the model HTTP boundaries; deterministic vectors and canned answers verify system behavior. Live model and retrieval quality verification is a separate pending step.
 
-## Pending Decisions
+### AD-015 — GraphRAG Implementation
+
+- **Status:** Approved.
+- **Decision:** Use LightRAG (`lightrag-hku`) for GraphRAG construction and retrieval.
+- **Rationale:** LightRAG provides graph extraction, entity and relationship retrieval, persistent storage, and retrieval-only capabilities. It fits the small fixed Normandy corpus and is the implementation suggested by the assignment. The project can reuse its existing answer generation and citation validation components.
+- **Pending:** Input passage mapping, extraction schema, extraction model and budget, local storage backend, retrieval mode, tokenizer and shared evidence limit, package version, and integration design.
+- **References:** [LightRAG paper](https://arxiv.org/abs/2410.05779) and [Python core documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md).
+
+## Open Questions
 
 1. The paid answering model.
 2. Real-corpus querying evaluation design and GraphRAG CLI integration.
+3. Should reasoning default to enabled or disabled in the completed system? Ask the user again before finalizing the system configuration. Review answer quality on multi-document and conflicting-evidence questions alongside response latency, token usage, and truncation risk. The current disabled setting is provisional.

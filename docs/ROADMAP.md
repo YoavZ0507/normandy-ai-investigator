@@ -17,10 +17,10 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P8 — Indexing pipeline | P7 | Reusable document-to-index orchestration with local persistence and logging | COMPLETED |
 | P9 — Integration verification | P8 | All 12 documents indexed, reload reuses the index, and passage mapping verified | COMPLETED |
 | P10 — Retrieval with TDD | P9 | Ranked source passages with stable IDs and scores, verified through separate Red/Green cycles | COMPLETED |
-| P11 — LLM answering | P10 | Evidence-grounded structured answers from the selected language model | IN_PROGRESS |
+| P11 — LLM answering | P10 | Evidence-grounded structured answers from the selected language model | COMPLETED |
 | P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | COMPLETED |
 | P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | COMPLETED |
-| P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | NOT_STARTED |
+| P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | COMPLETED |
 
 ## Part 2 — Implementation Steps
 
@@ -120,7 +120,8 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 - [x] **11.3** Implement `investigator/answering.py` to construct prompts from the user's question, retrieved passages, and stable passage IDs, and parse answers and citation IDs. Verify that evaluation answers are excluded and that insufficient or conflicting evidence is expressed explicitly.
   - Implemented `build_prompt(question, passages)`. All seven offline tests passed, covering the original question, passage content, stable ID mapping, evidence instructions, JSON response format, empty passages, and empty questions. Evaluation-answer fields are excluded from serialized evidence.
   - Implemented `parse_response(response)`. Seven additional offline tests passed, including valid cited and uncited answers, invalid JSON, non-object JSON, missing fields, invalid answer values, and invalid citation lists. Malformed responses raise descriptive `ValueError` exceptions for the future querying CLI to handle.
-  - Implemented `answer_question(question, passages, model)` and verified all six new orchestration tests using a mocked model request with the real prompt builder and parser. All 20 answering tests and all 150 project unit tests passed. Live evidence-grounded answering verification remains pending.
+  - Implemented `answer_question(question, passages, model)` and verified all six new orchestration tests using a mocked model request with the real prompt builder and parser. All 20 answering tests and all 150 project unit tests passed.
+  - Live answering integration passed all three scenarios using the selected free model and synthetic evidence: supported answer with the correct citation, conflicting evidence with both citations, and missing information with no citations. All returned valid JSON. Three requests completed in 8.04 seconds. See [MODELS.md](MODELS.md) for individual results and the test command.
 
 ### P12 — Citation Validation (M3-06 through M3-08, R05)
 - [x] **12.1** Implement `investigator/citations.py` to validate cited IDs against the retrieved saved passages. Derive displayed quotations and source URLs from stored passage text. Define handling of missing, invalid, and duplicate citation IDs.
@@ -136,11 +137,24 @@ Each step depends on the preceding step. Mark a step complete after verifying an
   - CLI command: `.venv/bin/python -m investigator.querying`
 
 ### P14 — Querying Integration and Evaluation Preparation (M3-04 through M3-09, M1-08, R06)
-- [ ] **14.1** Run end-to-end integration checks using controlled model responses and development questions. Verify the complete answer-and-citation output and the handling of missing information.
-  - The synthetic-corpus CLI integration already covers supported and missing-information answers, exact source display, rejection of unretrieved citations, and session recovery. Repeating full querying checks against the real development-question collection remains pending.
-- [ ] **14.2** Run the real Ordinary RAG workflow with development questions, observing the selected model's budget constraints. Verify retrieval, answering, citations, and a complete CLI interaction. Review all relevant tests and logs.
-- [ ] **14.3** Add supporting passage IDs to separate evaluation data for the eight held-out questions, using empty lists where no supporting passage exists. Keep reference answers and evidence IDs outside retrieval indexes and generation prompts. Verify all M3 requirements.
+- [x] **14.1** Run end-to-end integration checks using controlled model responses and development questions. Verify the complete answer-and-citation output and the handling of missing information.
+  - Querying-only integration (`integration_tests/test_querying_modules.py`): four tests passed using a prepared FAISS index, fixed passage records, and mocked Ollama and OpenRouter HTTP responses. Verified the real module connections, correct citations and exact source display, missing evidence, malformed answers, and rejection of unretrieved citations.
+  - Full-system integration (`integration_tests/test_system_pipeline.py`): passed with all 12 real source documents and all four development questions (Q01, Q04, Q07, Q12). A fresh temporary FAISS index was built from 110 passages matching the saved baseline, persisted, and reused by the interactive CLI. Deterministic embeddings selected predefined evidence, and controlled model answers exercised direct, multi-document, unclear/conflicting, and missing-information cases. Verified prompt evidence, exact citations, repeated questions, and exit. The original data directory was preserved.
+  - Regression verification: all 173 unit tests and all 15 offline integration tests passed. No model API calls were made. Retrieval and answer quality with real models will be assessed in 14.2.
+- [x] **14.2** Run the real Ordinary RAG workflow with development questions, observing the selected model's budget constraints. Verify retrieval, answering, citations, and a complete CLI interaction. Review all relevant tests and logs.
+  - Added `scripts/check_live_querying.py`, an initial live smoke check for development question Q01 using the existing Normandy index and the selected free OpenRouter model. Reports the actual answer, resolved source evidence, PASS/FAIL, and elapsed time. Added provider response metadata, token usage, cost, timing, and failure logging to the LLM client. Five script tests and four additional diagnostic logging tests passed offline; all 182 unit tests and all 15 offline integration tests passed.
+  - Live Q01 verification (December 21, 2026): the initial run reached the 512-token output limit and failed JSON parsing. With reasoning disabled, the same question, prompt length, model, and output limit produced the correct answer with two validated citations in 2.19 seconds. OpenRouter reported 63 completion tokens, zero reasoning tokens, and zero cost. See [MODELS.md](MODELS.md).
+  - Live interactive CLI verification: Q04, Q07, and Q12 ran successfully in a single session using the saved index, and `exit` returned status 0. All three generated valid JSON and incurred zero reported cost. Q04 gave a correct answer but omitted one supporting citation; Q07 gave a qualified correct answer but retrieved only one source document, limiting conflict coverage. Q12 correctly reported missing information. Detailed findings, citations, token counts, and timings are recorded in [MODELS.md](MODELS.md). All 182 unit tests and 15 offline integration tests passed again. The final reasoning setting remains an open configuration question.
+  - Live smoke-check command: `.venv/bin/python -m scripts.check_live_querying`
+- [x] **14.3** Add supporting passage IDs to separate evaluation data for the eight held-out questions, using empty lists where no supporting passage exists. Keep reference answers and evidence IDs outside retrieval indexes and generation prompts. Verify all M3 requirements.
+  - Saved the user's approved 13 supporting passage references in `data/evaluation/expected_answers.json`. Verified all eight original answers were preserved, every ID exists in the 110-passage index and resolves to the original document text and URL, and development and evaluation questions are disjoint. Q10 has no supporting IDs. Q11 includes contextual evidence of radio use, with the radio model still absent. Evaluation data is outside the indexing and answering paths. All nine M3 requirements are verified.
+
+## Future Tasks
+
+- [ ] Add a configurable reasoning on/off flag to the querying CLI and LLM client.
+- [ ] Configure an appropriate output-token limit for each reasoning mode, accounting for both reasoning and response tokens. Choose the limits after testing response quality, latency, and token usage.
+- [ ] Revisit the default reasoning setting with the user before finalizing the system. Compare both modes under controlled conditions and record the approved configuration in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Later Milestones
 
-GraphRAG and the comparison of the two retrieval methods remain outside this Ordinary RAG development scope. The answering model and its service must be selected before P11 implementation.
+Ordinary RAG is complete. GraphRAG and the comparison of the two retrieval methods remain pending. Detailed instructions for M4 and M5 have not yet been received.
