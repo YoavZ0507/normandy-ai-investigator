@@ -21,6 +21,12 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P12 — Citation validation | P11 | Validated citation IDs, exact source passages, and explicit unsupported-information handling | COMPLETED |
 | P13 — Querying pipeline and CLI | P12 | Interactive Ordinary RAG workflow with progress output and repeat/exit behavior | COMPLETED |
 | P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | COMPLETED |
+| P15 — LightRAG foundation | P14 | Compatible local LightRAG/FAISS installation, bounded model adapters, and initialized graph storage verified with test doubles | IN_PROGRESS |
+| P16 — Graph indexing | P15 | Persisted graph from all 110 original passages, approved extraction vocabulary, and verified relationship-to-passage provenance | NOT_STARTED |
+| P17 — Graph retrieval | P16 | Hybrid retrieval of entities, relationships, and original passages with inspectable provenance | NOT_STARTED |
+| P18 — Shared evidence budget | P17 | Shared tokenizer and relevance-ordered selection enforcing the 2,000-token evidence allowance in both methods | NOT_STARTED |
+| P19 — GraphRAG querying and CLI | P18 | Interactive method selection, common answering pipeline, evidence-token output, and graph inspection | NOT_STARTED |
+| P20 — GraphRAG integration verification | P19 | Offline and approved live development-question checks covering every M4 requirement | NOT_STARTED |
 
 ## Part 2 — Implementation Steps
 
@@ -149,6 +155,62 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 - [x] **14.3** Add supporting passage IDs to separate evaluation data for the eight held-out questions, using empty lists where no supporting passage exists. Keep reference answers and evidence IDs outside retrieval indexes and generation prompts. Verify all M3 requirements.
   - Saved the user's approved 13 supporting passage references in `data/evaluation/expected_answers.json`. Verified all eight original answers were preserved, every ID exists in the 110-passage index and resolves to the original document text and URL, and development and evaluation questions are disjoint. Q10 has no supporting IDs. Q11 includes contextual evidence of radio use, with the radio model still absent. Evaluation data is outside the indexing and answering paths. All nine M3 requirements are verified.
 
+### P15 — LightRAG Foundation (T04, M4-01, M4-05)
+
+- [x] **15.1 — Dependency compatibility.** Select and pin a stable `lightrag-hku` release compatible with the project's Python environment, NumPy, and existing FAISS dependency. Review the selected release's Python API and dependency changes before installation. Verify LightRAG and `FaissVectorDBStorage` imports, run the existing offline tests, and record the chosen version and installation command.
+  - Installed `lightrag-hku==1.5.8` in the Python 3.12.3 virtual environment and pinned it in `requirements.txt`. Existing `faiss-cpu==1.16.1` and `numpy==2.5.5` were retained; NetworkX 3.7 was installed as a dependency. Installation command: `.venv/bin/python -m pip install -r requirements.txt`.
+  - `pip check` found no broken requirements. Imports of `LightRAG`, `QueryParam`, `FaissVectorDBStorage`, and `NetworkXStorage` succeeded. All 182 unit tests and 15 offline integration tests passed. No live model calls were made; graph initialization and persistence remain to be verified in 15.4–15.5.
+- [ ] **15.2 — LLM adapter.** Adapt the existing OpenRouter client for LightRAG's documented model-function interface, including system instructions, message history when supplied, and role-specific output limits. Keep the answering model and existing answering contract compatible. Verify request construction, configured bounds, response extraction, and transport errors with offline mocks. Use safe request, timing, and usage logging.
+- [ ] **15.3 — Embedding adapter.** Adapt the existing local Ollama request to LightRAG's batched embedding interface using `embeddinggemma-2:270m`. Verify ordering, empty inputs, 768-dimensional numeric vectors, input conventions, and error handling with mocked model responses. Preserve Ordinary RAG query and passage embedding behavior.
+- [ ] **15.4 — LightRAG client initialization.** Implement `investigator/lightrag_client.py` to configure the approved model adapters, local NetworkX storage, and `FaissVectorDBStorage`. Use a separate local graph workspace (proposed `data/graph/`) and the selected package's documented initialization and finalization lifecycle. Verify initialization, local storage configuration, reload of a small temporary workspace, and actionable errors without rebuilding or changing the ordinary index.
+- [ ] **15.5 — Foundation integration.** Confirm the selected release exposes the ingestion, structured retrieval, and provenance interfaces needed by the planned modules. Exercise initialization and model adapters together using a temporary workspace and controlled responses. Record compatibility findings before building the actual graph.
+
+**Exit criteria:** Compatible pinned dependency, initialized local LightRAG workspace, tested adapters, verified interfaces, and passing Ordinary RAG regression tests. Defer graph extraction and any full-corpus API calls until P16.
+
+### P16 — Graph Indexing (M4-01, M4-03, M1-11, T04)
+
+- [ ] **16.1 — Extraction guidance.** Implement the approved nine entity types, twelve relationship categories, month-year temporal resolution, and source-grounding instructions using LightRAG's supported extraction customization. Verify the generated extraction configuration includes the vocabulary, relationship semantics, temporal rules, and constraints against unsupported inference.
+- [ ] **16.2 — Passage ingestion and provenance.** Implement `investigator/graph_indexing.py` to consume the 110 existing saved passages. Preserve original text, document identity, stable passage IDs, and URLs; maintain explicit mapping for LightRAG-generated chunk IDs. Use mock extraction responses and a small fixture to verify that every extracted relationship can be resolved to its supporting passages, including repeated and unknown references.
+- [ ] **16.3 — Persist and reload.** Implement the graph build/load entry point, with local configuration metadata and checks for matching saved artifacts. Verify a small temporary graph can be saved and reloaded, including entities, relationships, and provenance, without repeating model requests. Test missing and inconsistent artifacts and ensure repeated builds have deliberate behavior.
+- [ ] **16.4 — Live extraction pilot.** Agree on the sample, expected extraction behavior, role-specific token limits, quality checks, and request limit before any live requests. Check free-model pricing and available request capacity; estimate calls and token usage. With approval, inspect the entities, relationship descriptions, month-year values, and source references of a small sample from the real collection. Diagnose truncation, invalid output, duplicate entities, and unsupported relationships before estimating the full build.
+- [ ] **16.5 — Full graph build.** After pilot review, approve the bounded indexing configuration and estimate all calls and retries. Process the remaining corpus within the applicable budget and rate limits, using supported persistence and resume mechanisms. Verify graph and vector artifacts, provenance from the fixed 12-document collection, coverage of all 110 passages, reload without extraction, and unchanged Ordinary RAG artifacts and evaluation data. Record actual runtime, token usage, and costs.
+
+**Exit criteria:** A persisted, reloadable graph constructed from the complete fixed passage collection with inspectable source references and verified extraction results. Graph-build quality and request limits must be assessed before full processing.
+
+### P17 — Graph Retrieval (M4-02, M4-03, R04)
+
+- [ ] **17.1 — Hybrid retrieval adapter.** Implement `investigator/graph_retrieval.py` to use LightRAG's structured Hybrid retrieval interface without delegating final answer generation to LightRAG. Verify query configuration, returned entities and relationships, no-result handling, and retrieval errors with controlled LightRAG responses.
+- [ ] **17.2 — Original evidence mapping.** Resolve retrieved LightRAG chunk references and relation provenance to the original saved passage IDs and texts. Return graph relationship descriptions alongside their supporting passages, deduplicate repeated passages, and reject or explicitly handle missing references. Verify exact source text, URLs, and stable IDs using fixed test data.
+- [ ] **17.3 — Graph retrieval verification.** Exercise Hybrid retrieval against a saved temporary graph using controlled model and embedding responses. Verify both entity- and relationship-based retrieval, trace a multi-hop command relationship to original supporting passages, and record observed retrieval ordering and diagnostics for the shared evidence-budget design. Use development examples, keeping held-out evaluation questions separate.
+
+**Exit criteria:** Graph-based retrieval supplies inspectable relationships and exact original supporting passage records, with deterministic integration coverage and no independent answer-generation path.
+
+### P18 — Shared Evidence Budget (M4-05 through M4-09)
+
+- [ ] **18.1 — Shared tokenizer.** Verify the matching NVIDIA tokenizer assets can be obtained and loaded locally without the model weights. Record its identity, version or revision, and counting convention. If unavailable, agree on one shared fallback and label its counts as estimates. Test token counting and verify the full collection exceeds 2,000 tokens.
+- [ ] **18.2 — Evidence representation and relevance ordering.** Review the actual retrievers' ranking outputs and propose a deterministic question-relevance order for passages and graph relationship/evidence groups, including tie-breaking and items that do not fit. Obtain the user's approval for this open design decision (AD-024). Define the shared serialization containing passage IDs, source labels, graph descriptions, and passage text while keeping question and fixed instructions separate.
+- [ ] **18.3 — Evidence-budget implementation.** Implement `investigator/evidence_budget.py` to count the exact serialized evidence and select complete evidence in the approved relevance order up to 2,000 tokens. Keep graph relationships with supporting passages and deduplicate shared passages. Verify empty input, exact limit, overflow, oversized items, duplicate sources, and deterministic ordering using local fixtures and the approved tokenizer.
+- [ ] **18.4 — Common answering contract.** Extend `investigator/answering.py` to consume the same budgeted evidence representation for either method, including optional graph relationships. Preserve the same fixed answer instructions and answering model. Verify the count includes all serialized evidence fields, excludes the question and fixed instructions, stays within the limit, and never includes expected evaluation answers. Ensure citation validation receives only original passages provided in the final evidence.
+
+**Exit criteria:** Both modes can use one verified tokenizer and common answer instructions, with an exact or explicitly estimated evidence count of at most 2,000 tokens and a verified full-corpus count above the allowance.
+
+### P19 — GraphRAG Querying and CLI (M4-02 through M4-07, R02, R04, R05, R07)
+
+- [ ] **19.1 — Shared querying orchestration.** Extend `investigator/querying.py` to dispatch to ordinary or graph retrieval, apply the shared evidence budget, invoke the common answering module, and resolve citations against final evidence. Verify branch selection, identical model and answer instructions, evidence limits, invalid citations, and dependency failures with mocks.
+- [ ] **19.2 — Interactive method selection.** Add a startup choice between Ordinary RAG and GraphRAG and an explicit method CLI argument for automated runs. Preserve repeated questions, exit, progress output, and recoverable errors. Verify both interactive choices, explicit argument selection, invalid input, and loading the correct persisted artifacts.
+- [ ] **19.3 — Evidence and relationship display.** Display selected method and model, tokenizer identity and evidence-token count (mark estimates when needed), and the answer with original quotes, IDs, and URLs. For graph mode, display the nodes, relationships used during retrieval and their supporting passage IDs and original text. Verify the output for both modes, including missing evidence and inspectable graph provenance.
+
+**Exit criteria:** Users can choose either retrieval method through the CLI, receive equivalent answer-generation behavior under the evidence cap, inspect graph relationships and original evidence, and recover from query failures.
+
+### P20 — GraphRAG Integration Verification (M4-01 through M4-09, R02–R06, R07)
+
+- [ ] **20.1 — GraphRAG module integration.** Exercise graph retrieval, provenance mapping, shared evidence selection, answering, and citation resolution together on a prepared graph with mocked model calls. Verify correct multi-hop evidence, unknown or out-of-budget citations, no evidence, tokenizer output, and error propagation.
+- [ ] **20.2 — Whole-system offline integration.** Build and reload a temporary graph and run both CLI methods against controlled model responses and development questions. Verify graph construction, Hybrid retrieval, source IDs, shared answer settings, the 2,000-token limit, relationship inspection, repeated questions, and exit. Run all unit and offline integration tests and check that the fixed source and evaluation files remain unchanged.
+- [ ] **20.3 — Live development verification.** Agree on the live verification scenario and request limit, check pricing, balance and free-access limits, and obtain approval before paid experiments. Run both retrieval methods on the same development questions using the saved graph and ordinary index. Verify answer validity, source accuracy, graph relationships, tokenizer counts, timing and cost, and document failures and limitations. Revisit the open reasoning setting with the user before finalizing comparison configuration. Keep the eight held-out evaluation questions for the later comparison.
+- [ ] **20.4 — Milestone review.** Check M4-01 through M4-09 against actual artifacts, test results, and live logs. Record verified or unresolved requirements, remaining quality limitations, and the command for each reproducible workflow. Review all changes before declaring M4 complete.
+
+**Exit criteria:** Offline and approved live tests verify the complete GraphRAG workflow, both CLI methods, consistent evidence budgeting and answering settings, and every M4 requirement. The formal held-out comparison remains a subsequent milestone.
+
 ## Future Tasks
 
 - [ ] Add a configurable reasoning on/off flag to the querying CLI and LLM client.
@@ -157,4 +219,4 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ## Later Milestones
 
-Ordinary RAG is complete. GraphRAG and the comparison of the two retrieval methods remain pending. Detailed instructions for M4 and M5 have not yet been received.
+Ordinary RAG is complete. The approved M4 GraphRAG work is planned in P15–P20. The formal comparison of the two retrieval methods and detailed M5 instructions remain pending.

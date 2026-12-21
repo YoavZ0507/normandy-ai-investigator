@@ -187,7 +187,8 @@ flowchart LR
 - **Status:** Approved.
 - **Decision:** Use LightRAG (`lightrag-hku`) for GraphRAG construction and retrieval.
 - **Rationale:** LightRAG provides graph extraction, entity and relationship retrieval, persistent storage, and retrieval-only capabilities. It fits the small fixed Normandy corpus and is the implementation suggested by the assignment. The project can reuse its existing answer generation and citation validation components.
-- **Pending:** Extraction model quality and indexing budget, package version, and implementation verification.
+- **Version:** `lightrag-hku==1.5.8` is pinned in `requirements.txt` and installed in the project's Python 3.12.3 virtual environment. Dependency checks, LightRAG and storage adapter imports, 182 unit tests, and 15 offline integration tests passed.
+- **Pending:** Extraction model quality, indexing budget, and implementation verification.
 - **References:** [LightRAG paper](https://arxiv.org/abs/2410.05779) and [Python core documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md).
 
 ### AD-016 — Shared Passage Collection
@@ -312,7 +313,8 @@ flowchart LR
 - **Status:** Approved.
 - **Decision:** Configure LightRAG with its built-in `FaissVectorDBStorage` for local vector storage. Let LightRAG manage its own entity, relationship, and chunk vector indexes; retain the existing Ordinary RAG passage index separately.
 - **Rationale:** Both retrieval methods use the same vector-search technology and existing local FAISS dependency. The LightRAG-provided storage adapter handles its own index metadata and lifecycle without introducing a separate database service.
-- **Pending:** Verify dependency compatibility, local persistence and reload, and retrieval results for the selected stable LightRAG package version.
+- **Verification:** The `FaissVectorDBStorage` import succeeded with LightRAG 1.5.8, FAISS 1.16.1, and NumPy 2.5.5. The existing dependency versions were retained and all offline regression tests passed.
+- **Pending:** Verify local persistence, reload, and retrieval results through the LightRAG storage adapter.
 - **Reference:** [LightRAG FAISS storage documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md#using-faiss-storage).
 
 ## Open Questions
