@@ -23,7 +23,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P14 — Querying integration and evaluation preparation | P13 | End-to-end development-question checks and supporting passage IDs for the evaluation data | COMPLETED |
 | P15 — LightRAG foundation | P14 | Compatible local LightRAG/FAISS installation, bounded model adapters, and initialized graph storage verified with test doubles | COMPLETED |
 | P16 — Graph indexing | P15 | Persisted graph from all 110 original passages, approved extraction vocabulary, and verified relationship-to-passage provenance | COMPLETED |
-| P17 — Graph retrieval | P16 | Hybrid retrieval of entities, relationships, and original passages with inspectable provenance | NOT_STARTED |
+| P17 — Graph retrieval | P16 | Hybrid retrieval of entities, relationships, and original passages with inspectable provenance | IN_PROGRESS |
 | P18 — Shared evidence budget | P17 | Shared tokenizer and relevance-ordered selection enforcing the 2,000-token evidence allowance in both methods | NOT_STARTED |
 | P19 — GraphRAG querying and CLI | P18 | Interactive method selection, common answering pipeline, evidence-token output, and graph inspection | NOT_STARTED |
 | P20 — GraphRAG integration verification | P19 | Offline and approved live development-question checks covering every M4 requirement | NOT_STARTED |
@@ -211,7 +211,8 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ### P17 — Graph Retrieval (M4-02, M4-03, R04)
 
-- [ ] **17.1 — Hybrid retrieval adapter.** Implement `investigator/graph_retrieval.py` to use LightRAG's structured Hybrid retrieval interface without delegating final answer generation to LightRAG. Verify query configuration, returned entities and relationships, no-result handling, and retrieval errors with controlled LightRAG responses.
+- [x] **17.1 — Hybrid retrieval adapter.** Implement `investigator/graph_retrieval.py` to use LightRAG's structured Hybrid retrieval interface without delegating final answer generation to LightRAG. Verify query configuration, returned entities and relationships, no-result handling, and retrieval errors with controlled LightRAG responses.
+  - `retrieve_graph()` calls `aquery_data()` on an initialized client with Hybrid mode, configurable entity/relation and chunk Top-K (initially five each), and reranking disabled. It preserves ordered entity, relationship, chunk and reference records, plus retrieval metadata; validates their structure and identifiers; returns empty evidence for LightRAG's `no_results` response; and propagates dependency failures. Six new unit tests and the updated foundation integration with mocked model HTTP responses passed. All 228 unit and 22 offline integration tests passed. Mapping internal references to the original passage records remains in 17.2.
 - [ ] **17.2 — Original evidence mapping.** Resolve retrieved LightRAG chunk references and relation provenance to the original saved passage IDs and texts. Return graph relationship descriptions alongside their supporting passages, deduplicate repeated passages, and reject or explicitly handle missing references. Verify exact source text, URLs, and stable IDs using fixed test data.
 - [ ] **17.3 — Graph retrieval verification.** Exercise Hybrid retrieval against a saved temporary graph using controlled model and embedding responses. Verify both entity- and relationship-based retrieval, trace a multi-hop command relationship to original supporting passages, and record observed retrieval ordering and diagnostics for the shared evidence-budget design. Use development examples, keeping held-out evaluation questions separate.
 

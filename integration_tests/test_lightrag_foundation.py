@@ -15,10 +15,10 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 import faiss
-from lightrag import QueryParam
 
 from investigator import embeddings, lightrag_client, llm_client
 from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
+from investigator.graph_retrieval import retrieve_graph
 from investigator.graph_schema import build_extraction_guidance
 from scripts import build_graph, check_live_extraction
 
@@ -229,12 +229,8 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(self.llm_requests), saved_llm_count)
             self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_nodes()), 3)
             self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_edges()), 2)
-            result = await client.aquery_data(
-                QUESTION, QueryParam(mode="hybrid", top_k=5, chunk_top_k=5, enable_rerank=False),
-            )
-            self.assertEqual(result["status"], "success")
-            self.assertEqual(result["metadata"]["query_mode"], "hybrid")
-            data = result["data"]
+            data = await retrieve_graph(QUESTION, client)
+            self.assertEqual(data["metadata"]["query_mode"], "hybrid")
             self.assertEqual({entity["entity_name"]: entity["entity_type"] for entity in data["entities"]}, {
                 "Colonel Rowan": "person", "Task Group Indigo": "military_unit", "Hill Amber": "location",
             })

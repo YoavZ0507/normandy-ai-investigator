@@ -279,6 +279,7 @@ flowchart LR
 - **Decision:** Use LightRAG's `hybrid` query mode for GraphRAG retrieval, combining entity-focused local retrieval and relationship-focused global retrieval. Extract the retrieved evidence and pass it to the project's common answering and citation pipeline.
 - **Rationale:** Hybrid retrieval exploits both levels of the knowledge graph and provides the graph-based comparison method for the existing Ordinary RAG vector retrieval.
 - **Verification:** `aquery_data()` with `QueryParam(mode="hybrid")` retrieved three entities, two relationships, and two exact source chunks from the reopened synthetic graph. The test verified keyword extraction through OpenRouter, search through the existing local embedding adapter, and source-ID resolution without a final answering-model request.
+- **Retrieval interface:** `investigator/graph_retrieval.py` exposes asynchronous `retrieve_graph(question, client, top_k=5, chunk_top_k=5)`. It invokes LightRAG's structured Hybrid retrieval, disables reranking, retains ordered entity, relationship, chunk, reference and metadata records, validates the response shape and identifiers, and reports errors or empty evidence. The caller supplies an initialized client. The synthetic foundation integration exercised the production adapter with 228 unit and 22 offline integration tests passing.
 - **Pending:** Verify the retrieved entities, relationships, supporting passage IDs, and graph inspection output on development questions.
 
 ### AD-022 — Shared Answering-Model Tokenizer
