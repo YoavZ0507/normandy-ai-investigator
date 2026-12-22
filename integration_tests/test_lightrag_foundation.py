@@ -15,6 +15,7 @@ import faiss
 from lightrag import QueryParam
 
 from investigator import embeddings, lightrag_client, llm_client
+from investigator.graph_schema import build_extraction_guidance
 
 
 PASSAGES = {
@@ -23,22 +24,22 @@ PASSAGES = {
 }
 EXTRACTIONS = {
     PASSAGES["synthetic_command"]: (
-        "entity<|#|>Colonel Rowan<|#|>Person<|#|>Colonel Rowan commanded Task Group Indigo.\n"
-        "entity<|#|>Task Group Indigo<|#|>Organization<|#|>Task Group Indigo was commanded by Colonel Rowan.\n"
-        "relation<|#|>Colonel Rowan<|#|>Task Group Indigo<|#|>command<|#|>Colonel Rowan commanded Task Group Indigo.\n"
+        "entity<|#|>Colonel Rowan<|#|>PERSON<|#|>Colonel Rowan commanded Task Group Indigo.\n"
+        "entity<|#|>Task Group Indigo<|#|>MILITARY_UNIT<|#|>Task Group Indigo was commanded by Colonel Rowan.\n"
+        "relation<|#|>Colonel Rowan<|#|>Task Group Indigo<|#|>COMMANDS<|#|>Colonel Rowan commanded Task Group Indigo.\n"
         "<|COMPLETE|>"
     ),
     PASSAGES["synthetic_operation"]: (
-        "entity<|#|>Task Group Indigo<|#|>Organization<|#|>Task Group Indigo captured Hill Amber.\n"
-        "entity<|#|>Hill Amber<|#|>Location<|#|>Hill Amber was captured by Task Group Indigo.\n"
-        "relation<|#|>Task Group Indigo<|#|>Hill Amber<|#|>capture<|#|>Task Group Indigo captured Hill Amber.\n"
+        "entity<|#|>Task Group Indigo<|#|>MILITARY_UNIT<|#|>Task Group Indigo captured Hill Amber.\n"
+        "entity<|#|>Hill Amber<|#|>LOCATION<|#|>Hill Amber was captured by Task Group Indigo.\n"
+        "relation<|#|>Task Group Indigo<|#|>Hill Amber<|#|>CAPTURED<|#|>Task Group Indigo captured Hill Amber.\n"
         "<|COMPLETE|>"
     ),
 }
 QUESTION = "Which commander led the unit that captured Hill Amber?"
 EXPECTED_EDGES = {
-    frozenset(("Colonel Rowan", "Task Group Indigo")): ("synthetic_command", "command"),
-    frozenset(("Task Group Indigo", "Hill Amber")): ("synthetic_operation", "capture"),
+    frozenset(("Colonel Rowan", "Task Group Indigo")): ("synthetic_command", "commands"),
+    frozenset(("Task Group Indigo", "Hill Amber")): ("synthetic_operation", "captured"),
 }
 
 
@@ -78,6 +79,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         else:
             self.assertEqual(messages[0]["role"], "system")
             self.assertIn("Knowledge Graph Specialist", messages[0]["content"])
+            self.assertIn(build_extraction_guidance(), messages[0]["content"])
             self.assertEqual(body["max_tokens"], 2048)
             if "Based on the last extraction task" in prompt:
                 self.assertEqual([message["role"] for message in messages], [
@@ -160,8 +162,8 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["status"], "success")
             self.assertEqual(result["metadata"]["query_mode"], "hybrid")
             data = result["data"]
-            self.assertEqual({entity["entity_name"] for entity in data["entities"]}, {
-                "Colonel Rowan", "Task Group Indigo", "Hill Amber",
+            self.assertEqual({entity["entity_name"]: entity["entity_type"] for entity in data["entities"]}, {
+                "Colonel Rowan": "person", "Task Group Indigo": "military_unit", "Hill Amber": "location",
             })
             self.assertCountEqual([chunk["content"] for chunk in data["chunks"]], PASSAGES.values())
 
@@ -171,7 +173,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             for edge, (doc_id, keyword) in EXPECTED_EDGES.items():
                 with self.subTest(edge=edge):
                     relation = retrieved_edges[edge]
-                    self.assertIn(keyword, relation["keywords"].lower())
+                    self.assertEqual(relation["keywords"].lower(), keyword)
                     chunk_id = relation["source_id"]
                     self.assertEqual(chunk_id, source_ids[edge])
                     self.assertEqual(retrieved_chunks[chunk_id], PASSAGES[doc_id])

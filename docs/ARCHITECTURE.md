@@ -233,7 +233,9 @@ flowchart LR
 
 - **Temporal resolution:** Represent graph dates at month-year precision and retain supported temporal context in relationship descriptions. Preserve the original passage text at its original precision for citation and evidence display.
 - **Rationale:** The schema captures command hierarchy, battlefield activity, nationality, and coalition affiliation within the approved research scope. Distinguishing operational subordination from national and coalition affiliation helps avoid conflating those relationships.
-- **Pending:** Implement extraction guidance using the selected LightRAG version and verify the extracted entity types, relationship descriptions, temporal precision, and provenance on a small sample before processing the full collection.
+- **Implementation:** `investigator/graph_schema.py` defines the nine entity types and twelve relationship categories and generates guidance for `create_client()` via LightRAG's `addon_params['entity_types_guidance']` interface. The guidance specifies exact relationship keywords and explicit subject-to-target descriptions so directional semantics survive LightRAG's endpoint reordering. It also defines month-year precision, evidence grounding, and uncertainty and conflict preservation. LightRAG normalizes stored entity types to lowercase.
+- **Verification:** A schema unit test checks the complete approved vocabulary, directions, and grounding and temporal rules. The foundation integration verifies the generated guidance reaches the OpenRouter HTTP boundary and the mocked domain-specific records persist and remain retrievable with their evidence. All 202 unit and 16 offline integration tests passed.
+- **Pending:** Verify extraction quality, temporal precision, and provenance on a small real sample before processing the full collection. The prompt guides the model's extraction; strict content validation and pilot results remain to be assessed.
 
 ### AD-018 — Shared Language Model
 

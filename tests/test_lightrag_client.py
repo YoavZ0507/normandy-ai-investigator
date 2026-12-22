@@ -13,6 +13,7 @@ from lightrag.utils import Tokenizer
 
 from investigator import lightrag_client
 from investigator.embeddings import EMBEDDING_DIMENSIONS, MODEL_NAME
+from investigator.graph_schema import build_extraction_guidance
 from investigator.lightrag_embeddings import embed_for_lightrag
 from investigator.lightrag_llm import generate_for_lightrag
 
@@ -47,6 +48,7 @@ class LightRAGClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(options["kv_storage"], "JsonKVStorage")
         self.assertEqual(options["config_storage"], "JsonKVStorage")
         self.assertEqual(options["doc_status_storage"], "JsonDocStatusStorage")
+        self.assertEqual(options["addon_params"]["entity_types_guidance"], build_extraction_guidance())
         self.assertIsNone(options["tokenizer"])
         self.assertIs(options["llm_model_func"], generate_for_lightrag)
         self.assertEqual(options["llm_model_name"], "test/model")

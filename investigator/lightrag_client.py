@@ -10,6 +10,7 @@ from lightrag import LightRAG
 from lightrag.utils import EmbeddingFunc, Tokenizer
 
 from investigator.embeddings import EMBEDDING_DIMENSIONS, MODEL_NAME
+from investigator.graph_schema import build_extraction_guidance
 from investigator.lightrag_embeddings import embed_for_lightrag
 from investigator.lightrag_llm import generate_for_lightrag
 from investigator.llm_client import MAX_OUTPUT_TOKENS, OPENROUTER_URL
@@ -56,6 +57,7 @@ def create_client(
         doc_status_storage="JsonDocStatusStorage",
         graph_storage="NetworkXStorage",
         vector_storage="FaissVectorDBStorage",
+        addon_params={"entity_types_guidance": build_extraction_guidance()},
         tokenizer=tokenizer,
         embedding_func=EmbeddingFunc(
             embedding_dim=EMBEDDING_DIMENSIONS,
