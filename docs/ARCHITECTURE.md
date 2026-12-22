@@ -197,6 +197,7 @@ flowchart LR
 - **Decision:** Build the LightRAG graph from the existing 110 saved passages in `data/passages.json`, preserving their original document associations, text, source URLs, and stable passage IDs. Use an ingestion adapter and explicit provenance mapping if LightRAG assigns internal chunk identifiers.
 - **Rationale:** Both retrieval methods should use the same evidence granularity and original source references. Reusing the established chunking avoids unnecessary reprocessing and allows direct comparison of retrieved passage IDs against the previously prepared evaluation data.
 - **Verification:** The synthetic foundation integration verified `ainsert_custom_chunks()` in LightRAG 1.5.8. It accepts caller-provided text chunks and document IDs and creates document-scoped internal chunk IDs. Relationship `source_id` values resolve to original text and document IDs in `text_chunks`. They survived reopening the graph. The library labels the custom-chunk API deprecated.
+- **Passage loading:** `investigator/graph_indexing.py` exposes `load_passages()`, which groups the original passage records by document ID, preserving their saved order and exact content. It reuses `load_saved_passages()` from `investigator/indexing.py` for validation of required metadata and unique passage IDs. A read-only check confirmed all 110 records across 12 documents were preserved.
 - **Pending:** Select the production ingestion interface and implement the mapping to original saved passage IDs and URLs in P16.2.
 
 ### AD-017 — Military Knowledge Graph Schema

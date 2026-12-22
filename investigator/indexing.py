@@ -64,15 +64,31 @@ def _load_pipeline(
     if not passages_path.is_file() or not index_path.is_file():
         raise FileNotFoundError("Both saved passage and index files are required")
 
+    passages = load_saved_passages(passages_path, expected_config=expected_config)
+    index = load_index(index_path)
+    _validate_index(index, passages)
+    logger.info("Reused saved index: passages=%d directory=%s", len(passages), output_dir)
+    return index, passages
+
+
+def load_saved_passages(
+    path: str | Path,
+    *,
+    expected_config: dict[str, str | int] | None = None,
+) -> list[dict[str, str]]:
+    """Read and validate shared passage records, optionally checking index configuration."""
+    passages_path = Path(path)
     try:
         data = json.loads(passages_path.read_text(encoding="utf-8"))
     except (ValueError, UnicodeError) as exc:
         raise ValueError(f"Invalid passage JSON: {passages_path}") from exc
 
-    if not isinstance(data, dict) or data.get("config") != expected_config:
+    if expected_config is not None and (
+        not isinstance(data, dict) or data.get("config") != expected_config
+    ):
         raise ValueError("Saved index configuration does not match; rebuild the index")
 
-    passages = data.get("passages")
+    passages = data.get("passages") if isinstance(data, dict) else None
     if not isinstance(passages, list) or not passages:
         raise ValueError("Saved passages must be a nonempty list")
 
@@ -89,10 +105,7 @@ def _load_pipeline(
             raise ValueError(f"Duplicate saved passage ID: {passage_id}")
         seen_ids.add(passage_id)
 
-    index = load_index(index_path)
-    _validate_index(index, passages)
-    logger.info("Reused saved index: passages=%d directory=%s", len(passages), output_dir)
-    return index, passages
+    return passages
 
 
 def _validate_index(index: faiss.IndexFlatIP, passages: list[dict[str, str]]) -> None:
