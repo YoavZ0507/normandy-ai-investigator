@@ -29,7 +29,10 @@ REQUIRED_GRAPH_FILES = (
     "kv_workspace_config.json",
     "kv_store_doc_status.json",
     "kv_store_text_chunks.json",
+    "graph_chunk_entity_relation.graphml",
     "faiss_index_chunks.index",
+    "faiss_index_entities.index",
+    "faiss_index_relationships.index",
 )
 
 

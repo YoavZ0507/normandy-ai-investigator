@@ -20,7 +20,7 @@ from lightrag import QueryParam
 from investigator import embeddings, lightrag_client, llm_client
 from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
 from investigator.graph_schema import build_extraction_guidance
-from scripts import check_live_extraction
+from scripts import build_graph, check_live_extraction
 
 
 PASSAGES = {
@@ -338,3 +338,41 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage.total_tokens, 120 * usage.calls)
         self.assertEqual(usage.cost_reports, usage.calls)
         self.assertEqual(usage.cost, 0)
+
+    async def test_build_graph_script_builds_and_reloads_without_extra_model_calls(self):
+        self.passages_path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
+        original_passages = self.passages_path.read_bytes()
+        options = {
+            "passages_path": self.passages_path,
+            "documents_dir": self.documents_dir,
+            "working_dir": self.graph_directory,
+            "model": "test/model",
+            "extraction_output_tokens": 2048,
+            "keyword_output_tokens": 256,
+            "max_concurrency": 1,
+        }
+        with llm_client.track_requests(10) as build_usage:
+            built = await build_graph.run_build(**options)
+
+        self.assertEqual(built, {
+            "action": "built",
+            "documents": 2,
+            "passages": 2,
+            "entities": 3,
+            "relationships": 2,
+            "referenced_passages": 2,
+            "unresolved_sources": 0,
+        })
+        self.assertEqual(build_usage.calls, len(self.llm_requests))
+        self.assertGreater(build_usage.calls, 0)
+
+        saved_llm_count = len(self.llm_requests)
+        saved_embedding_count = len(self.embedding_requests)
+        with llm_client.track_requests(10) as reload_usage:
+            reloaded = await build_graph.run_build(**options)
+
+        self.assertEqual(reloaded, {**built, "action": "loaded"})
+        self.assertEqual(reload_usage.calls, 0)
+        self.assertEqual(len(self.llm_requests), saved_llm_count)
+        self.assertEqual(len(self.embedding_requests), saved_embedding_count)
+        self.assertEqual(self.passages_path.read_bytes(), original_passages)

@@ -1,5 +1,6 @@
 """Offline tests for loading the shared passage collection for GraphRAG."""
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -7,7 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
+from investigator.embeddings import EMBEDDING_DIMENSIONS, MODEL_NAME
+from investigator.graph_indexing import (
+    GRAPH_METADATA_FILENAME, REQUIRED_GRAPH_FILES, build_or_load_graph, ingest_passages, load_passages,
+)
+from investigator.graph_schema import build_extraction_guidance
 
 
 class GraphIndexingTests(unittest.TestCase):
@@ -146,3 +151,63 @@ class GraphBuildTests(unittest.IsolatedAsyncioTestCase):
                         await build_or_load_graph(**options)
             ingest.assert_not_called()
             create.assert_not_called()
+
+    async def test_build_or_load_graph_requires_graph_and_entity_relationship_indexes(self):
+        passages = {"doc_a": [{"passage_id": "p001"}]}
+        config = {
+            "passages_sha256": hashlib.sha256(
+                json.dumps(passages, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest(),
+            "extraction_model": "test/model",
+            "extraction_output_tokens": 2048,
+            "schema_sha256": hashlib.sha256(build_extraction_guidance().encode("utf-8")).hexdigest(),
+            "embedding_model": MODEL_NAME,
+            "embedding_dimensions": EMBEDDING_DIMENSIONS,
+        }
+        for missing_artifact in (
+            "graph_chunk_entity_relation.graphml",
+            "faiss_index_entities.index",
+            "faiss_index_relationships.index",
+        ):
+            with self.subTest(phase="reload", missing_artifact=missing_artifact):
+                directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                present = [name for name in REQUIRED_GRAPH_FILES if name != missing_artifact]
+                for name in present:
+                    (directory / name).write_text("ok", encoding="utf-8")
+                (directory / GRAPH_METADATA_FILENAME).write_text(
+                    json.dumps({"status": "ready", "config": config, "artifacts": present}),
+                    encoding="utf-8",
+                )
+                with (
+                    patch("investigator.graph_indexing.load_passages", return_value=passages),
+                    patch("investigator.graph_indexing.ingest_passages") as ingest,
+                    patch("investigator.graph_indexing.create_client") as create,
+                ):
+                    with self.assertRaisesRegex(ValueError, "Invalid graph artifact list"):
+                        await build_or_load_graph(
+                            model="test/model", extraction_output_tokens=2048,
+                            keyword_output_tokens=256, working_dir=directory,
+                        )
+                    ingest.assert_not_called()
+                    create.assert_not_called()
+
+            with self.subTest(phase="build", missing_artifact=missing_artifact):
+                directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+                async def fake_ingest(*args, **kwargs):
+                    for name in REQUIRED_GRAPH_FILES:
+                        if name != missing_artifact:
+                            (directory / name).write_text("ok", encoding="utf-8")
+                    return {"doc_a-p001": "p001"}
+
+                with (
+                    patch("investigator.graph_indexing.load_passages", return_value=passages),
+                    patch("investigator.graph_indexing.ingest_passages", side_effect=fake_ingest),
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "did not persist the required artifacts"):
+                        await build_or_load_graph(
+                            model="test/model", extraction_output_tokens=2048,
+                            keyword_output_tokens=256, working_dir=directory,
+                        )
+                saved = json.loads((directory / GRAPH_METADATA_FILENAME).read_text(encoding="utf-8"))
+                self.assertEqual(saved["status"], "building")
