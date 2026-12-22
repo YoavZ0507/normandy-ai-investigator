@@ -28,6 +28,7 @@ def create_client(
     working_dir: Path | str = GRAPH_DIR,
     tokenizer: Tokenizer | None = None,
     chunking_func: Callable[..., object] | None = None,
+    max_concurrency: int = 1,
 ) -> LightRAG:
     """Create a LightRAG instance with the approved local model and storages."""
     if not isinstance(model, str) or not model.strip():
@@ -35,14 +36,15 @@ def create_client(
     for name, limit in (
         ("extraction_output_tokens", extraction_output_tokens),
         ("keyword_output_tokens", keyword_output_tokens),
+        ("max_concurrency", max_concurrency),
     ):
         if type(limit) is not int or limit <= 0:
             raise ValueError(f"{name} must be a positive integer")
 
     directory = Path(working_dir).resolve()
     logger.info(
-        "Configuring LightRAG: directory=%s model=%s extraction_max_tokens=%d keyword_max_tokens=%d",
-        directory, model, extraction_output_tokens, keyword_output_tokens,
+        "Configuring LightRAG: directory=%s model=%s extraction_max_tokens=%d keyword_max_tokens=%d max_concurrency=%d",
+        directory, model, extraction_output_tokens, keyword_output_tokens, max_concurrency,
     )
     role_limits = {
         "extract": extraction_output_tokens,
@@ -75,13 +77,14 @@ def create_client(
         role_llm_configs={
             role: {
                 "kwargs": {"model": model, "output_token_limit": limit},
-                "max_async": 1,
+                "max_async": max_concurrency,
                 "metadata": {"binding": "openrouter", "model": model, "host": OPENROUTER_URL},
             }
             for role, limit in role_limits.items()
         },
-        llm_model_max_async=1,
-        max_parallel_insert=1,
+        llm_model_max_async=max_concurrency,
+        max_parallel_insert=max_concurrency,
+        entity_extract_max_gleaning=1,
         enable_llm_cache=True,
         enable_llm_cache_for_entity_extract=True,
         **chunking_options,

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -156,7 +157,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             working_dir=self.graph_directory,
         )
 
-    async def build_fixture(self, model="test/model"):
+    async def build_fixture(self, model="test/model", max_concurrency=1):
         self.passages_path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
         return await build_or_load_graph(
             model=model,
@@ -165,7 +166,38 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             passages_path=self.passages_path,
             documents_dir=self.documents_dir,
             working_dir=self.graph_directory,
+            max_concurrency=max_concurrency,
         )
+
+    async def test_parallel_graph_build_shares_request_pace_and_runs_both_extraction_passes(self):
+        now = [0.0]
+        waits = []
+        initial_extraction_barrier = Barrier(2, timeout=5)
+
+        def sleep(seconds):
+            waits.append(seconds)
+            now[0] += seconds
+
+        def overlapping_requests(request, **kwargs):
+            prompt = json.loads(request.data)["messages"][-1]["content"]
+            if any(passage in prompt for passage in PASSAGES.values()):
+                initial_extraction_barrier.wait()
+            return self.mock_openrouter(request, **kwargs)
+
+        with (
+            patch.object(llm_client, "time") as clock,
+            patch.object(llm_client, "urlopen", side_effect=overlapping_requests),
+            llm_client.track_requests(8, requests_per_minute=10) as usage,
+        ):
+            clock.monotonic.side_effect = lambda: now[0]
+            clock.sleep.side_effect = sleep
+            action, mapping = await self.build_fixture(max_concurrency=10)
+
+        self.assertEqual(action, "built")
+        self.assertEqual(len(mapping), 2)
+        self.assertEqual(usage.calls, 4)
+        self.assertEqual(waits, [6.0, 6.0, 6.0])
+        self.assertCountEqual(self.extracted_passages, PASSAGES.values())
 
     async def test_build_persist_reload_and_retrieve_graph_evidence(self):
         action, mapping = await self.build_fixture()

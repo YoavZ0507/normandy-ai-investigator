@@ -26,6 +26,7 @@ class RequestUsage:
     """Measure and bound OpenRouter requests within one experiment."""
 
     max_calls: int
+    requests_per_minute: int | None = None
     calls: int = 0
     usage_reports: int = 0
     input_tokens: int = 0
@@ -34,12 +35,22 @@ class RequestUsage:
     cost_reports: int = 0
     cost: float = 0.0
     _lock: Lock = field(default_factory=Lock, repr=False)
+    _pace_lock: Lock = field(default_factory=Lock, repr=False)
+    _next_call_at: float | None = field(default=None, init=False, repr=False)
 
     def reserve_call(self) -> None:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise RuntimeError(f"OpenRouter request limit reached ({self.max_calls})")
-            self.calls += 1
+        with self._pace_lock:
+            with self._lock:
+                if self.calls >= self.max_calls:
+                    raise RuntimeError(f"OpenRouter request limit reached ({self.max_calls})")
+            if self.requests_per_minute is not None:
+                if self._next_call_at is not None:
+                    delay = self._next_call_at - time.monotonic()
+                    if delay > 0:
+                        time.sleep(delay)
+                self._next_call_at = time.monotonic() + 60 / self.requests_per_minute
+            with self._lock:
+                self.calls += 1
 
     def record_usage(self, usage: dict) -> None:
         with self._lock:
@@ -59,11 +70,15 @@ _request_usage: ContextVar[RequestUsage | None] = ContextVar("openrouter_request
 
 
 @contextmanager
-def track_requests(max_calls: int) -> Iterator[RequestUsage]:
+def track_requests(max_calls: int, *, requests_per_minute: int | None = None) -> Iterator[RequestUsage]:
     """Collect usage and limit calls in the current experiment, including worker threads."""
     if type(max_calls) is not int or max_calls <= 0:
         raise ValueError("max_calls must be a positive integer")
-    usage = RequestUsage(max_calls)
+    if requests_per_minute is not None and (
+        type(requests_per_minute) is not int or requests_per_minute <= 0
+    ):
+        raise ValueError("requests_per_minute must be a positive integer")
+    usage = RequestUsage(max_calls, requests_per_minute)
     token = _request_usage.set(usage)
     try:
         yield usage

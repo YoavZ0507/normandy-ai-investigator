@@ -55,6 +55,7 @@ async def ingest_passages(
     documents_dir: str | Path = "data/documents",
     working_dir: str | Path = GRAPH_DIR,
     retry_failed: bool = False,
+    max_concurrency: int = 1,
 ) -> dict[str, str]:
     """Build the graph from existing chunks and return internal-to-original passage IDs."""
     if not passages_by_document:
@@ -103,6 +104,7 @@ async def ingest_passages(
         keyword_output_tokens=keyword_output_tokens,
         working_dir=working_dir,
         chunking_func=saved_chunks,
+        max_concurrency=max_concurrency,
     )
     async with open_client(client):
         if retry_failed:
@@ -171,6 +173,7 @@ async def build_or_load_graph(
     passages_path: str | Path = Path("data") / PASSAGES_FILENAME,
     documents_dir: str | Path = "data/documents",
     working_dir: str | Path = GRAPH_DIR,
+    max_concurrency: int = 1,
 ) -> tuple[str, dict[str, str]]:
     """Build, resume, or load a compatible graph and return the action and passage mapping."""
     if not isinstance(model, str) or not model.strip():
@@ -178,6 +181,7 @@ async def build_or_load_graph(
     for name, limit in (
         ("extraction_output_tokens", extraction_output_tokens),
         ("keyword_output_tokens", keyword_output_tokens),
+        ("max_concurrency", max_concurrency),
     ):
         if type(limit) is not int or limit <= 0:
             raise ValueError(f"{name} must be a positive integer")
@@ -200,6 +204,7 @@ async def build_or_load_graph(
         "extraction_output_tokens": extraction_output_tokens,
         "keyword_output_tokens": keyword_output_tokens,
         "working_dir": directory,
+        "max_concurrency": max_concurrency,
     }
 
     if metadata_path.is_file():

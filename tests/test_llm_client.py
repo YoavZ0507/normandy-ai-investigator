@@ -5,11 +5,25 @@ import json
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from investigator import llm_client
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
 
 
 class LLMClientTests(unittest.TestCase):
@@ -67,6 +81,40 @@ class LLMClientTests(unittest.TestCase):
         self.set_response("Outside experiment")
         self.assertEqual(llm_client.generate(self.prompt, self.model), "Outside experiment")
         self.assertEqual(self.send.call_count, 2)
+
+    def test_parallel_reservations_share_the_rate_limit_and_call_budget(self):
+        clock = FakeClock()
+        with patch.object(llm_client, "time", clock), llm_client.track_requests(10, requests_per_minute=10) as usage:
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                list(executor.map(lambda _: usage.reserve_call(), range(10)))
+            self.assertEqual(usage.calls, 10)
+            self.assertEqual(clock.waits, [6.0] * 9)
+            with self.assertRaisesRegex(RuntimeError, "request limit reached"):
+                usage.reserve_call()
+            self.assertEqual(len(clock.waits), 9)
+
+    def test_rate_limit_counts_failed_http_calls_and_respects_idle_time(self):
+        clock = FakeClock()
+        self.send.side_effect = HTTPError(llm_client.OPENROUTER_URL, 429, "Rate limit", {}, None)
+        with patch.object(llm_client, "time", clock), llm_client.track_requests(3, requests_per_minute=10) as usage:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                llm_client.generate(self.prompt, self.model)
+            clock.now = 2.0
+            self.send.side_effect = None
+            self.set_response("Second response")
+            llm_client.generate(self.prompt, self.model)
+            clock.now = 20.0
+            self.set_response("Third response")
+            llm_client.generate(self.prompt, self.model)
+            self.assertEqual(clock.waits, [4.0])
+            self.assertEqual(usage.calls, 3)
+
+    def test_rejects_invalid_request_rate_limits(self):
+        for rate in (0, -1, True, 1.5, "10"):
+            with self.subTest(rate=rate):
+                with self.assertRaisesRegex(ValueError, "requests_per_minute"):
+                    with llm_client.track_requests(10, requests_per_minute=rate):
+                        self.fail("Invalid request rate must be rejected")
 
     def test_sends_system_instructions_history_and_custom_settings(self):
         self.set_response('{"entities": []}')
