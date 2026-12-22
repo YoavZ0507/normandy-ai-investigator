@@ -1,0 +1,185 @@
+"""Exercise LightRAG ingestion, persistence, and retrieval with mocked model HTTP.
+
+Run with: .venv/bin/python -m unittest integration_tests.test_lightrag_foundation -v
+"""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import faiss
+from lightrag import QueryParam
+
+from investigator import embeddings, lightrag_client, llm_client
+
+
+PASSAGES = {
+    "synthetic_command": "Colonel Rowan commanded Task Group Indigo.",
+    "synthetic_operation": "Task Group Indigo captured Hill Amber.",
+}
+EXTRACTIONS = {
+    PASSAGES["synthetic_command"]: (
+        "entity<|#|>Colonel Rowan<|#|>Person<|#|>Colonel Rowan commanded Task Group Indigo.\n"
+        "entity<|#|>Task Group Indigo<|#|>Organization<|#|>Task Group Indigo was commanded by Colonel Rowan.\n"
+        "relation<|#|>Colonel Rowan<|#|>Task Group Indigo<|#|>command<|#|>Colonel Rowan commanded Task Group Indigo.\n"
+        "<|COMPLETE|>"
+    ),
+    PASSAGES["synthetic_operation"]: (
+        "entity<|#|>Task Group Indigo<|#|>Organization<|#|>Task Group Indigo captured Hill Amber.\n"
+        "entity<|#|>Hill Amber<|#|>Location<|#|>Hill Amber was captured by Task Group Indigo.\n"
+        "relation<|#|>Task Group Indigo<|#|>Hill Amber<|#|>capture<|#|>Task Group Indigo captured Hill Amber.\n"
+        "<|COMPLETE|>"
+    ),
+}
+QUESTION = "Which commander led the unit that captured Hill Amber?"
+EXPECTED_EDGES = {
+    frozenset(("Colonel Rowan", "Task Group Indigo")): ("synthetic_command", "command"),
+    frozenset(("Task Group Indigo", "Hill Amber")): ("synthetic_operation", "capture"),
+}
+
+
+class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.graph_directory = self.directory / "graph"
+        self.llm_requests = []
+        self.extracted_passages = []
+        self.keyword_requests = []
+        self.embedding_requests = []
+        self.enterContext(patch.dict(os.environ, {"OPENROUTER_API_KEY": "integration-test-key"}))
+        self.enterContext(patch.object(llm_client, "urlopen", side_effect=self.mock_openrouter))
+        self.enterContext(patch.object(embeddings, "urlopen", side_effect=self.mock_ollama))
+        # The actual tokenizer must already be cached; the integration must never download it.
+        self.enterContext(patch("tiktoken.load.read_file", side_effect=AssertionError("Tokenizer cache required")))
+
+    def mock_openrouter(self, request, **kwargs):
+        self.assertEqual(request.full_url, llm_client.OPENROUTER_URL)
+        body = json.loads(request.data)
+        self.llm_requests.append(body)
+        self.assertEqual(body["model"], "test/model")
+        self.assertEqual(body["reasoning"], {"enabled": False})
+        messages = body["messages"]
+        prompt = messages[-1]["content"]
+        self.assertEqual(messages[-1]["role"], "user")
+
+        if "expert keyword extractor" in prompt:
+            self.assertIn(QUESTION, prompt)
+            self.assertEqual(body["max_tokens"], 256)
+            self.assertEqual(body["response_format"], {"type": "json_object"})
+            self.keyword_requests.append(prompt)
+            content = json.dumps({
+                "high_level_keywords": ["command", "capture"],
+                "low_level_keywords": ["Hill Amber"],
+            })
+        else:
+            self.assertEqual(messages[0]["role"], "system")
+            self.assertIn("Knowledge Graph Specialist", messages[0]["content"])
+            self.assertEqual(body["max_tokens"], 2048)
+            if "Based on the last extraction task" in prompt:
+                self.assertEqual([message["role"] for message in messages], [
+                    "system", "user", "assistant", "user",
+                ])
+                content = "<|COMPLETE|>"
+            else:
+                passage = next((text for text in PASSAGES.values() if text in prompt), None)
+                self.assertIsNotNone(passage, "Unexpected extraction input")
+                self.extracted_passages.append(passage)
+                content = EXTRACTIONS[passage]
+
+        return io.BytesIO(json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": content}}],
+        }).encode())
+
+    def mock_ollama(self, request, **kwargs):
+        self.assertEqual(request.full_url, embeddings.OLLAMA_EMBED_URL)
+        body = json.loads(request.data)
+        self.assertEqual(body["model"], embeddings.MODEL_NAME)
+        self.assertFalse(body["truncate"])
+        inputs = body["input"]
+        self.assertTrue(inputs)
+        self.embedding_requests.extend(inputs)
+        vectors = []
+        for text in inputs:
+            self.assertTrue(text.startswith((
+                "title: none | text: ", "task: question answering | query: ",
+            )))
+            # Shared lexical features create a deterministic similarity space.
+            values = [float(word in text.lower()) for word in ("rowan", "indigo", "amber", "command", "captur")]
+            self.assertTrue(any(values), f"Unexpected embedding input: {text}")
+            vectors.append(values + [0.0] * (embeddings.EMBEDDING_DIMENSIONS - len(values)))
+        return io.BytesIO(json.dumps({"embeddings": vectors}).encode())
+
+    def create_client(self):
+        return lightrag_client.create_client(
+            model="test/model",
+            extraction_output_tokens=2048,
+            keyword_output_tokens=256,
+            working_dir=self.graph_directory,
+        )
+
+    async def test_build_persist_reload_and_retrieve_graph_evidence(self):
+        source_ids = {}
+        first = self.create_client()
+        async with lightrag_client.open_client(first) as client:
+            for doc_id, passage in PASSAGES.items():
+                await client.ainsert_custom_chunks(passage, [passage], doc_id=doc_id)
+            for entity in ("Colonel Rowan", "Task Group Indigo", "Hill Amber"):
+                self.assertTrue(await client.chunk_entity_relation_graph.has_node(entity))
+            for edge in EXPECTED_EDGES:
+                self.assertTrue(await client.chunk_entity_relation_graph.has_edge(*edge))
+                relation = await client.chunk_entity_relation_graph.get_edge(*edge)
+                source_ids[edge] = relation["source_id"]
+            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_nodes()), 3)
+            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_edges()), 2)
+
+        self.assertCountEqual(self.extracted_passages, PASSAGES.values())
+        for filename in (
+            "graph_chunk_entity_relation.graphml", "kv_store_text_chunks.json",
+        ):
+            with self.subTest(artifact=filename):
+                self.assertGreater((self.graph_directory / filename).stat().st_size, 0)
+        for namespace, expected_count in (("entities", 3), ("relationships", 2), ("chunks", 2)):
+            with self.subTest(index=namespace):
+                index = faiss.read_index(str(self.graph_directory / f"faiss_index_{namespace}.index"))
+                self.assertEqual(index.ntotal, expected_count)
+                self.assertEqual(index.d, embeddings.EMBEDDING_DIMENSIONS)
+
+        saved_embedding_count = len(self.embedding_requests)
+        saved_llm_count = len(self.llm_requests)
+        second = self.create_client()
+        async with lightrag_client.open_client(second) as client:
+            self.assertEqual(len(self.embedding_requests), saved_embedding_count)
+            self.assertEqual(len(self.llm_requests), saved_llm_count)
+            result = await client.aquery_data(
+                QUESTION, QueryParam(mode="hybrid", top_k=5, chunk_top_k=5, enable_rerank=False),
+            )
+            self.assertEqual(result["status"], "success")
+            self.assertEqual(result["metadata"]["query_mode"], "hybrid")
+            data = result["data"]
+            self.assertEqual({entity["entity_name"] for entity in data["entities"]}, {
+                "Colonel Rowan", "Task Group Indigo", "Hill Amber",
+            })
+            self.assertCountEqual([chunk["content"] for chunk in data["chunks"]], PASSAGES.values())
+
+            retrieved_chunks = {chunk["chunk_id"]: chunk["content"] for chunk in data["chunks"]}
+            retrieved_edges = {frozenset((row["src_id"], row["tgt_id"])): row for row in data["relationships"]}
+            self.assertEqual(set(retrieved_edges), set(EXPECTED_EDGES))
+            for edge, (doc_id, keyword) in EXPECTED_EDGES.items():
+                with self.subTest(edge=edge):
+                    relation = retrieved_edges[edge]
+                    self.assertIn(keyword, relation["keywords"].lower())
+                    chunk_id = relation["source_id"]
+                    self.assertEqual(chunk_id, source_ids[edge])
+                    self.assertEqual(retrieved_chunks[chunk_id], PASSAGES[doc_id])
+                    source = await client.text_chunks.get_by_id(chunk_id)
+                    self.assertEqual(source["content"], PASSAGES[doc_id])
+                    self.assertEqual(source["full_doc_id"], doc_id)
+
+        self.assertCountEqual(self.extracted_passages, PASSAGES.values())
+        self.assertEqual(len(self.keyword_requests), 1)
+        self.assertEqual(len(self.llm_requests), saved_llm_count + 1)
+        self.assertTrue(any(text.startswith("task: question answering | query: ") for text in self.embedding_requests))
