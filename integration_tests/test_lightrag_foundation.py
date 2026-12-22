@@ -10,12 +10,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import faiss
 from lightrag import QueryParam
 
 from investigator import embeddings, lightrag_client, llm_client
-from investigator.graph_indexing import ingest_passages, load_passages
+from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
 from investigator.graph_schema import build_extraction_guidance
 
 
@@ -66,6 +67,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.extracted_passages = []
         self.keyword_requests = []
         self.embedding_requests = []
+        self.fail_passage = None
         self.enterContext(patch.dict(os.environ, {"OPENROUTER_API_KEY": "integration-test-key"}))
         self.enterContext(patch.object(llm_client, "urlopen", side_effect=self.mock_openrouter))
         self.enterContext(patch.object(embeddings, "urlopen", side_effect=self.mock_ollama))
@@ -104,6 +106,8 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             else:
                 passage = next((text for text in PASSAGES.values() if text in prompt), None)
                 self.assertIsNotNone(passage, "Unexpected extraction input")
+                if passage == self.fail_passage:
+                    raise HTTPError(llm_client.OPENROUTER_URL, 503, "Test outage", {}, None)
                 self.extracted_passages.append(passage)
                 content = EXTRACTIONS[passage]
 
@@ -149,8 +153,20 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             working_dir=self.graph_directory,
         )
 
+    async def build_fixture(self, model="test/model"):
+        self.passages_path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
+        return await build_or_load_graph(
+            model=model,
+            extraction_output_tokens=2048,
+            keyword_output_tokens=256,
+            passages_path=self.passages_path,
+            documents_dir=self.documents_dir,
+            working_dir=self.graph_directory,
+        )
+
     async def test_build_persist_reload_and_retrieve_graph_evidence(self):
-        mapping = await self.ingest_fixture()
+        action, mapping = await self.build_fixture()
+        self.assertEqual(action, "built")
         self.assertEqual(set(mapping.values()), {passage["passage_id"] for passage in self.passages})
 
         self.assertCountEqual(self.extracted_passages, PASSAGES.values())
@@ -167,6 +183,11 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         saved_embedding_count = len(self.embedding_requests)
         saved_llm_count = len(self.llm_requests)
+        action, loaded_mapping = await self.build_fixture()
+        self.assertEqual(action, "loaded")
+        self.assertEqual(loaded_mapping, mapping)
+        self.assertEqual(len(self.embedding_requests), saved_embedding_count)
+        self.assertEqual(len(self.llm_requests), saved_llm_count)
         second = self.create_client()
         async with lightrag_client.open_client(second) as client:
             self.assertEqual(len(self.embedding_requests), saved_embedding_count)
@@ -204,6 +225,32 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.keyword_requests), 1)
         self.assertEqual(len(self.llm_requests), saved_llm_count + 1)
         self.assertTrue(any(text.startswith("task: question answering | query: ") for text in self.embedding_requests))
+
+    async def test_resumes_interrupted_build_without_reextracting_completed_document(self):
+        self.fail_passage = PASSAGES["synthetic_operation"]
+        with self.assertRaisesRegex(RuntimeError, "Graph ingestion failed for document synthetic_operation"):
+            await self.build_fixture()
+        metadata_path = self.graph_directory / GRAPH_METADATA_FILENAME
+        self.assertEqual(json.loads(metadata_path.read_text())["status"], "building")
+        self.assertEqual(self.extracted_passages.count(PASSAGES["synthetic_command"]), 1)
+
+        self.fail_passage = None
+        action, mapping = await self.build_fixture()
+        self.assertEqual(action, "resumed")
+        self.assertEqual(set(mapping.values()), {passage["passage_id"] for passage in self.passages})
+        self.assertCountEqual(self.extracted_passages, PASSAGES.values())
+        self.assertEqual(json.loads(metadata_path.read_text())["status"], "ready")
+
+    async def test_rejects_incompatible_settings_and_missing_artifacts_without_model_calls(self):
+        action, _ = await self.build_fixture()
+        self.assertEqual(action, "built")
+        counts = (len(self.llm_requests), len(self.embedding_requests))
+        with self.assertRaisesRegex(ValueError, "Saved graph configuration does not match"):
+            await self.build_fixture(model="test/other-model")
+        (self.graph_directory / "graph_chunk_entity_relation.graphml").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "Missing or empty graph artifact"):
+            await self.build_fixture()
+        self.assertEqual((len(self.llm_requests), len(self.embedding_requests)), counts)
 
     async def test_ingestion_preserves_distinct_passage_ids_for_repeated_text(self):
         first = self.passages[0]

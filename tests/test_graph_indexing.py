@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from investigator.graph_indexing import ingest_passages, load_passages
+from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
 
 
 class GraphIndexingTests(unittest.TestCase):
@@ -121,3 +121,28 @@ class GraphIngestionTests(unittest.IsolatedAsyncioTestCase):
                 )
                 client.apipeline_process_enqueue_documents.assert_awaited_once()
                 client.finalize_storages.assert_awaited_once()
+
+
+class GraphBuildTests(unittest.IsolatedAsyncioTestCase):
+    async def test_build_or_load_graph_rejects_missing_or_invalid_metadata_in_existing_workspace(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        options = {
+            "model": "test/model", "extraction_output_tokens": 2048,
+            "keyword_output_tokens": 256, "working_dir": directory,
+        }
+        (directory / "graph_chunk_entity_relation.graphml").write_text("saved graph", encoding="utf-8")
+        with (
+            patch("investigator.graph_indexing.load_passages", return_value={"doc_a": [{"passage_id": "p001"}]}),
+            patch("investigator.graph_indexing.ingest_passages") as ingest,
+            patch("investigator.graph_indexing.create_client") as create,
+        ):
+            with self.assertRaisesRegex(FileNotFoundError, "Graph metadata missing"):
+                await build_or_load_graph(**options)
+            metadata_path = directory / GRAPH_METADATA_FILENAME
+            for invalid in ("invalid JSON", '{"status": "unknown"}'):
+                with self.subTest(invalid=invalid):
+                    metadata_path.write_text(invalid, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Invalid graph metadata"):
+                        await build_or_load_graph(**options)
+            ingest.assert_not_called()
+            create.assert_not_called()
