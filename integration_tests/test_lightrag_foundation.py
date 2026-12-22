@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -18,6 +19,7 @@ from lightrag import QueryParam
 from investigator import embeddings, lightrag_client, llm_client
 from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
 from investigator.graph_schema import build_extraction_guidance
+from scripts import check_live_extraction
 
 
 PASSAGES = {
@@ -113,6 +115,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         return io.BytesIO(json.dumps({
             "choices": [{"finish_reason": "stop", "message": {"content": content}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120, "cost": 0},
         }).encode())
 
     def mock_ollama(self, request, **kwargs):
@@ -278,3 +281,28 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(source["source_url"], first["source_url"])
             edge = await client.chunk_entity_relation_graph.get_edge("Colonel Rowan", "Task Group Indigo")
             self.assertEqual(set(edge["source_id"].split("<SEP>")), chunk_ids)
+
+    async def test_extraction_pilot_script_reports_graph_sources_and_usage(self):
+        self.passages_path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
+        with (
+            patch.object(check_live_extraction, "DATA", self.directory),
+            patch.object(check_live_extraction, "PASSAGE_IDS", tuple(p["passage_id"] for p in self.passages)),
+            patch.object(check_live_extraction, "MODEL", "test/model"),
+            redirect_stdout(io.StringIO()) as output,
+            llm_client.track_requests(8) as usage,
+        ):
+            await check_live_extraction.run_pilot(self.directory / "graph_pilot", 2048)
+
+        report = output.getvalue()
+        self.assertIn("ENTITIES (3)", report)
+        self.assertIn("RELATIONSHIPS (2)", report)
+        self.assertIn("Colonel Rowan", report)
+        self.assertIn("COMMANDS", report)
+        self.assertIn("synthetic_command_p001", report)
+        self.assertIn("https://example.org/synthetic_command", report)
+        self.assertNotIn("UNRESOLVED", report)
+        self.assertEqual(usage.calls, len(self.llm_requests))
+        self.assertGreater(usage.calls, 0)
+        self.assertEqual(usage.total_tokens, 120 * usage.calls)
+        self.assertEqual(usage.cost_reports, usage.calls)
+        self.assertEqual(usage.cost, 0)

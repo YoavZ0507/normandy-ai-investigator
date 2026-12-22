@@ -5,5 +5,6 @@
 
 # Local search cache and Python bytecode
 /data/candidates/
+/data/graph_pilot/
 __pycache__/
 .venv/

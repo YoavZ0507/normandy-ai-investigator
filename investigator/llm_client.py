@@ -4,7 +4,12 @@ import json
 import logging
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,6 +19,56 @@ REQUEST_TIMEOUT_SECONDS = 60
 MAX_OUTPUT_TOKENS = 512
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RequestUsage:
+    """Measure and bound OpenRouter requests within one experiment."""
+
+    max_calls: int
+    calls: int = 0
+    usage_reports: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    cost_reports: int = 0
+    cost: float = 0.0
+    _lock: Lock = field(default_factory=Lock, repr=False)
+
+    def reserve_call(self) -> None:
+        with self._lock:
+            if self.calls >= self.max_calls:
+                raise RuntimeError(f"OpenRouter request limit reached ({self.max_calls})")
+            self.calls += 1
+
+    def record_usage(self, usage: dict) -> None:
+        with self._lock:
+            counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"), usage.get("total_tokens"))
+            if all(type(count) is int and count >= 0 for count in counts):
+                self.input_tokens += counts[0]
+                self.output_tokens += counts[1]
+                self.total_tokens += counts[2]
+                self.usage_reports += 1
+            cost = usage.get("cost")
+            if type(cost) in (int, float) and cost >= 0:
+                self.cost += cost
+                self.cost_reports += 1
+
+
+_request_usage: ContextVar[RequestUsage | None] = ContextVar("openrouter_request_usage", default=None)
+
+
+@contextmanager
+def track_requests(max_calls: int) -> Iterator[RequestUsage]:
+    """Collect usage and limit calls in the current experiment, including worker threads."""
+    if type(max_calls) is not int or max_calls <= 0:
+        raise ValueError("max_calls must be a positive integer")
+    usage = RequestUsage(max_calls)
+    token = _request_usage.set(usage)
+    try:
+        yield usage
+    finally:
+        _request_usage.reset(token)
 
 
 def _api_key() -> str:
@@ -87,6 +142,9 @@ def generate(
         method="POST",
     )
 
+    request_usage = _request_usage.get()
+    if request_usage is not None:
+        request_usage.reserve_call()
     start = time.monotonic()
     logger.info(
         "OpenRouter generation request: model=%s prompt_chars=%d messages=%d max_tokens=%d timeout=%ds reasoning_enabled=false",
@@ -122,6 +180,8 @@ def generate(
     )
     usage = payload.get("usage")
     if isinstance(usage, dict):
+        if request_usage is not None:
+            request_usage.record_usage(usage)
         completion_details = usage.get("completion_tokens_details")
         reasoning_tokens = completion_details.get("reasoning_tokens") if isinstance(completion_details, dict) else None
         logger.info(

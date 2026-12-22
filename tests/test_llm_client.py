@@ -50,6 +50,24 @@ class LLMClientTests(unittest.TestCase):
         self.set_response(expected)
         self.assertEqual(llm_client.generate(self.prompt, self.model), expected)
 
+    def test_tracked_requests_measure_usage_and_enforce_scoped_limit(self):
+        payload = {
+            "choices": [{"message": {"content": "Example answer"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120, "cost": 0},
+        }
+        self.send.return_value = io.BytesIO(json.dumps(payload).encode())
+        with llm_client.track_requests(1) as usage:
+            self.assertEqual(llm_client.generate(self.prompt, self.model), "Example answer")
+            with self.assertRaisesRegex(RuntimeError, "request limit reached"):
+                llm_client.generate(self.prompt, self.model)
+        self.send.assert_called_once()
+        self.assertEqual((usage.calls, usage.usage_reports, usage.cost_reports), (1, 1, 1))
+        self.assertEqual((usage.input_tokens, usage.output_tokens, usage.total_tokens, usage.cost), (100, 20, 120, 0))
+
+        self.set_response("Outside experiment")
+        self.assertEqual(llm_client.generate(self.prompt, self.model), "Outside experiment")
+        self.assertEqual(self.send.call_count, 2)
+
     def test_sends_system_instructions_history_and_custom_settings(self):
         self.set_response('{"entities": []}')
         history = [

@@ -343,3 +343,4 @@ flowchart LR
 2. Define the relevance ordering and evidence-selection details under the 2,000-token allowance (AD-024).
 3. Should reasoning default to enabled or disabled in the completed system? Ask the user again before finalizing the system configuration. Review answer quality on multi-document and conflicting-evidence questions alongside response latency, token usage, and truncation risk. The current disabled setting is provisional.
 4. Verify the extraction trial, estimate the full-graph call count and budget, and decide the extraction run settings before processing all passages.
+5. How much do unsupported or misclassified relationships and duplicate entity names affect GraphRAG retrieval and answer quality compared with Ordinary RAG? The user approved continuing with the current extraction prompts. Revisit whether to add schema validation, stronger source-grounding checks, or alias resolution after observing the impact on the comparison.
