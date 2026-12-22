@@ -34,6 +34,16 @@ class RequestUsage:
     total_tokens: int = 0
     cost_reports: int = 0
     cost: float = 0.0
+    succeeded: int = 0
+    failed: int = 0
+    provider_calls: dict[str, int] = field(default_factory=dict)
+    provider_latencies: dict[str, list[float]] = field(default_factory=dict)
+    provider_costs: dict[str, float] = field(default_factory=dict)
+    finish_reasons: dict[str, int] = field(default_factory=dict)
+    error_reasons: dict[str, int] = field(default_factory=dict)
+    latencies: list[float] = field(default_factory=list)
+    input_token_counts: list[int] = field(default_factory=list)
+    output_token_counts: list[int] = field(default_factory=list)
     _lock: Lock = field(default_factory=Lock, repr=False)
     _pace_lock: Lock = field(default_factory=Lock, repr=False)
     _next_call_at: float | None = field(default=None, init=False, repr=False)
@@ -52,18 +62,45 @@ class RequestUsage:
             with self._lock:
                 self.calls += 1
 
-    def record_usage(self, usage: dict) -> None:
+    def record_usage(self, usage: dict, *, provider: str | None = None) -> None:
         with self._lock:
             counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"), usage.get("total_tokens"))
             if all(type(count) is int and count >= 0 for count in counts):
                 self.input_tokens += counts[0]
                 self.output_tokens += counts[1]
                 self.total_tokens += counts[2]
+                self.input_token_counts.append(counts[0])
+                self.output_token_counts.append(counts[1])
                 self.usage_reports += 1
             cost = usage.get("cost")
             if type(cost) in (int, float) and cost >= 0:
                 self.cost += cost
                 self.cost_reports += 1
+                if provider:
+                    self.provider_costs[provider] = self.provider_costs.get(provider, 0.0) + float(cost)
+
+    def record_response(
+        self, *, provider: str | None, finish_reason: str | None, elapsed: float, ok: bool, error: str | None = None
+    ) -> None:
+        with self._lock:
+            self.latencies.append(elapsed)
+            provider_name = provider if isinstance(provider, str) and provider.strip() else "unknown"
+            self.provider_calls[provider_name] = self.provider_calls.get(provider_name, 0) + 1
+            self.provider_latencies.setdefault(provider_name, []).append(elapsed)
+            reason_name = finish_reason if isinstance(finish_reason, str) and finish_reason.strip() else "unknown"
+            self.finish_reasons[reason_name] = self.finish_reasons.get(reason_name, 0) + 1
+            if ok:
+                self.succeeded += 1
+            else:
+                self.failed += 1
+                if error:
+                    self.error_reasons[error] = self.error_reasons.get(error, 0) + 1
+
+    def record_failure(self, reason: str, elapsed: float) -> None:
+        with self._lock:
+            self.failed += 1
+            self.latencies.append(elapsed)
+            self.error_reasons[reason] = self.error_reasons.get(reason, 0) + 1
 
 
 _request_usage: ContextVar[RequestUsage | None] = ContextVar("openrouter_request_usage", default=None)
@@ -171,32 +208,47 @@ def generate(
             status = getattr(response, "status", None)
             payload = json.load(response)
     except HTTPError as exc:
-        logger.error("OpenRouter generation failed: HTTP %d elapsed=%.2fs", exc.code, time.monotonic() - start)
+        elapsed = time.monotonic() - start
+        if request_usage is not None:
+            request_usage.record_failure(f"HTTP {exc.code}", elapsed)
+        logger.error("OpenRouter generation failed: HTTP %d elapsed=%.2fs", exc.code, elapsed)
         raise RuntimeError(f"OpenRouter generation failed: HTTP {exc.code}") from None
     except (URLError, OSError) as exc:
-        logger.error("OpenRouter generation failed: %s elapsed=%.2fs", type(exc).__name__, time.monotonic() - start)
+        elapsed = time.monotonic() - start
+        if request_usage is not None:
+            request_usage.record_failure(type(exc).__name__, elapsed)
+        logger.error("OpenRouter generation failed: %s elapsed=%.2fs", type(exc).__name__, elapsed)
         raise RuntimeError("Could not complete the OpenRouter request") from None
     except (ValueError, UnicodeError):
-        logger.error("OpenRouter returned an invalid JSON response: status=%s elapsed=%.2fs", status, time.monotonic() - start)
+        elapsed = time.monotonic() - start
+        if request_usage is not None:
+            request_usage.record_failure("invalid_json", elapsed)
+        logger.error("OpenRouter returned an invalid JSON response: status=%s elapsed=%.2fs", status, elapsed)
         raise RuntimeError("OpenRouter returned an invalid JSON response") from None
 
     try:
         choice = payload["choices"][0]
         content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        logger.error("OpenRouter returned an unexpected response structure: status=%s elapsed=%.2fs", status, time.monotonic() - start)
+        elapsed = time.monotonic() - start
+        if request_usage is not None:
+            request_usage.record_failure("unexpected_structure", elapsed)
+        logger.error("OpenRouter returned an unexpected response structure: status=%s elapsed=%.2fs", status, elapsed)
         raise RuntimeError("OpenRouter returned an unexpected response structure") from None
 
+    elapsed = time.monotonic() - start
+    provider = payload.get("provider")
+    finish_reason = choice.get("finish_reason")
     logger.info(
         "OpenRouter response: status=%s generation_id=%s served_model=%s provider=%s finish_reason=%s response_chars=%s elapsed=%.2fs",
-        status, payload.get("id"), payload.get("model"), payload.get("provider"),
-        choice.get("finish_reason"), len(content) if isinstance(content, str) else None,
-        time.monotonic() - start,
+        status, payload.get("id"), payload.get("model"), provider,
+        finish_reason, len(content) if isinstance(content, str) else None,
+        elapsed,
     )
     usage = payload.get("usage")
     if isinstance(usage, dict):
         if request_usage is not None:
-            request_usage.record_usage(usage)
+            request_usage.record_usage(usage, provider=provider if isinstance(provider, str) else None)
         completion_details = usage.get("completion_tokens_details")
         reasoning_tokens = completion_details.get("reasoning_tokens") if isinstance(completion_details, dict) else None
         logger.info(
@@ -205,18 +257,36 @@ def generate(
             usage.get("total_tokens"), reasoning_tokens, usage.get("cost"),
         )
 
-    if choice.get("finish_reason") == "length":
+    if finish_reason == "error":
+        if request_usage is not None:
+            request_usage.record_response(
+                provider=provider, finish_reason=finish_reason, elapsed=elapsed, ok=False, error="provider_error",
+            )
+        logger.error("OpenRouter provider reported an error finish_reason: provider=%s", provider)
+        raise RuntimeError("OpenRouter provider returned an error finish_reason")
+
+    if finish_reason == "length":
         logger.warning("OpenRouter reached the configured output-token limit: max_tokens=%d", max_tokens)
         if reject_truncated:
+            if request_usage is not None:
+                request_usage.record_response(
+                    provider=provider, finish_reason=finish_reason, elapsed=elapsed, ok=False, error="truncated",
+                )
             raise RuntimeError("OpenRouter response was truncated by the output-token limit")
 
     if not isinstance(content, str) or not content.strip():
-        logger.error("OpenRouter returned no generated text: elapsed=%.2fs", time.monotonic() - start)
+        if request_usage is not None:
+            request_usage.record_response(
+                provider=provider, finish_reason=finish_reason, elapsed=elapsed, ok=False, error="empty_text",
+            )
+        logger.error("OpenRouter returned no generated text: elapsed=%.2fs", elapsed)
         raise RuntimeError("OpenRouter returned no generated text")
 
+    if request_usage is not None:
+        request_usage.record_response(provider=provider, finish_reason=finish_reason, elapsed=elapsed, ok=True)
     logger.info(
         "OpenRouter generation completed: model=%s elapsed=%.2fs",
         model,
-        time.monotonic() - start,
+        elapsed,
     )
     return content

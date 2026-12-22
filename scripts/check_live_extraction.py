@@ -29,10 +29,16 @@ PASSAGE_IDS = (
 logger = logging.getLogger(__name__)
 
 
-async def run_pilot(workspace: Path, extraction_output_tokens: int) -> None:
+async def run_pilot(
+    workspace: Path, extraction_output_tokens: int, model: str | None = None
+) -> None:
     """Build or reload only the selected passages and print inspectable graph evidence."""
     if workspace.resolve().is_relative_to((DATA / "graph").resolve()):
         raise ValueError("The pilot must use a separate graph workspace")
+
+    selected_model = MODEL if model is None else model
+    if not isinstance(selected_model, str) or not selected_model.strip():
+        raise ValueError("model must not be empty")
 
     saved = {passage["passage_id"]: passage for passage in load_saved_passages(DATA / "passages.json")}
     missing = set(PASSAGE_IDS) - saved.keys()
@@ -40,13 +46,13 @@ async def run_pilot(workspace: Path, extraction_output_tokens: int) -> None:
         raise ValueError(f"Missing pilot passages: {', '.join(sorted(missing))}")
     selected = [saved[passage_id] for passage_id in PASSAGE_IDS]
     options = {
-        "model": MODEL,
+        "model": selected_model,
         "extraction_output_tokens": extraction_output_tokens,
         "keyword_output_tokens": 512,
         "working_dir": workspace,
     }
 
-    print(f"Model: {MODEL}", flush=True)
+    print(f"Model: {selected_model}", flush=True)
     print(f"Pilot workspace: {workspace}", flush=True)
     print(f"Selected passages: {', '.join(PASSAGE_IDS)}", flush=True)
     with TemporaryDirectory() as directory:
@@ -95,10 +101,13 @@ async def run_pilot(workspace: Path, extraction_output_tokens: int) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--model", default=None)
     parser.add_argument("--workspace", type=Path, default=DATA / "graph_pilot")
     parser.add_argument("--max-calls", type=int, default=8)
     parser.add_argument("--extraction-output-tokens", type=int, default=2048)
     args = parser.parse_args(argv)
+    if args.model is not None and not args.model.strip():
+        parser.error("--model must not be empty")
     if args.max_calls <= 0 or args.extraction_output_tokens <= 0:
         parser.error("Call and output-token limits must be positive")
 
@@ -106,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     with track_requests(args.max_calls) as usage:
         status = 0
         try:
-            asyncio.run(run_pilot(args.workspace, args.extraction_output_tokens))
+            asyncio.run(run_pilot(args.workspace, args.extraction_output_tokens, model=args.model))
         except Exception as exc:
             logger.error("Extraction pilot failed: %s", exc)
             status = 1

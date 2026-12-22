@@ -35,11 +35,14 @@ class BuildGraphScriptTests(unittest.TestCase):
             "doc_b-doc_b_p001": "doc_b_p001",
         }
         self.nodes = [
-            {"id": "Colonel Rowan", "source_id": "doc_a-doc_a_p001"},
-            {"id": "Task Group Indigo", "source_id": "doc_a-doc_a_p001<SEP>doc_b-doc_b_p001"},
+            {"id": "Colonel Rowan", "entity_type": "person", "source_id": "doc_a-doc_a_p001"},
+            {"id": "Task Group Indigo", "entity_type": "military_unit", "source_id": "doc_a-doc_a_p001<SEP>doc_b-doc_b_p001"},
         ]
         self.edges = [
-            {"source": "Colonel Rowan", "target": "Task Group Indigo", "source_id": "doc_a-doc_a_p001"},
+            {
+                "source": "Colonel Rowan", "target": "Task Group Indigo",
+                "keywords": "COMMANDS", "source_id": "doc_a-doc_a_p001",
+            },
         ]
         self.enterContext(patch.object(build_graph, "DATA", self.directory))
         self.load = self.enterContext(patch.object(build_graph, "load_passages", return_value=self.grouped))
@@ -65,7 +68,11 @@ class BuildGraphScriptTests(unittest.TestCase):
             captured["max_calls"] = usage.max_calls
             captured["requests_per_minute"] = usage.requests_per_minute
             usage.reserve_call()
-            usage.record_usage({"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150, "cost": 0})
+            usage.record_usage(
+                {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150, "cost": 0.002},
+                provider="DeepInfra",
+            )
+            usage.record_response(provider="DeepInfra", finish_reason="stop", elapsed=12.5, ok=True)
             return "built", self.mapping
 
         self.build.side_effect = record_build
@@ -96,6 +103,13 @@ class BuildGraphScriptTests(unittest.TestCase):
         self.assertIn("Requests per minute limit: 10", report)
         self.assertIn("Max concurrency: 10", report)
         self.assertIn("Reported input/output/total tokens: 120/30/150", report)
+        self.assertIn("=== RUN ANALYTICS ===", report)
+        self.assertIn("Calls succeeded/failed: 1/0", report)
+        self.assertIn("DeepInfra: calls=1 avg=12.50s max=12.50s cost=0.002000", report)
+        self.assertIn("=== GRAPH ANALYTICS ===", report)
+        self.assertIn("Approved entity types: 2/2 (100.0%)", report)
+        self.assertIn("Approved relationship keywords: 1/1 (100.0%)", report)
+        self.assertIn("Top connected entities: Colonel Rowan (1), Task Group Indigo (1)", report)
 
     def test_forwards_custom_cli_arguments(self):
         custom_dir = self.directory / "custom_graph"

@@ -287,6 +287,48 @@ class LLMClientTests(unittest.TestCase):
                 llm_client.generate(self.prompt, self.model, max_tokens=2048, reject_truncated=True)
         self.assertIn("output-token limit: max_tokens=2048", "\n".join(logs.output))
 
+    def test_rejects_provider_error_finish_reason(self):
+        payload = {
+            "provider": "Featherless",
+            "choices": [{"finish_reason": "error", "message": {"content": "entity"}}],
+        }
+        self.send.return_value = io.BytesIO(json.dumps(payload).encode())
+        with self.assertLogs(llm_client.logger, level="ERROR") as logs:
+            with self.assertRaisesRegex(RuntimeError, "error finish_reason"):
+                llm_client.generate(self.prompt, self.model)
+        self.assertIn("provider=Featherless", "\n".join(logs.output))
+
+    def test_tracked_requests_collect_provider_latency_and_error_analytics(self):
+        ok_payload = {
+            "provider": "DeepInfra",
+            "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 200, "completion_tokens": 50, "total_tokens": 250, "cost": 0.001},
+        }
+        err_payload = {
+            "provider": "Featherless",
+            "choices": [{"finish_reason": "error", "message": {"content": "entity"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 1, "total_tokens": 101, "cost": 0},
+        }
+        self.send.side_effect = [
+            io.BytesIO(json.dumps(ok_payload).encode()),
+            io.BytesIO(json.dumps(err_payload).encode()),
+            HTTPError(llm_client.OPENROUTER_URL, 429, "Rate limit", {}, None),
+        ]
+        with llm_client.track_requests(5) as usage:
+            self.assertEqual(llm_client.generate(self.prompt, self.model), "ok")
+            with self.assertRaisesRegex(RuntimeError, "error finish_reason"):
+                llm_client.generate(self.prompt, self.model)
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                llm_client.generate(self.prompt, self.model)
+
+        self.assertEqual((usage.calls, usage.succeeded, usage.failed), (3, 1, 2))
+        self.assertEqual(usage.provider_calls, {"DeepInfra": 1, "Featherless": 1})
+        self.assertAlmostEqual(usage.provider_costs["DeepInfra"], 0.001)
+        self.assertEqual(usage.finish_reasons, {"stop": 1, "error": 1})
+        self.assertEqual(usage.error_reasons, {"provider_error": 1, "HTTP 429": 1})
+        self.assertEqual(usage.output_token_counts, [50, 1])
+        self.assertEqual(len(usage.latencies), 3)
+
     def test_logs_exclude_system_instructions_and_history(self):
         self.set_response("Example extraction")
         with self.assertLogs(llm_client.logger, level="INFO") as logs:

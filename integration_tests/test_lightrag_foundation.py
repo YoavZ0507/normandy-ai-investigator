@@ -354,7 +354,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         with llm_client.track_requests(10) as build_usage:
             built = await build_graph.run_build(**options)
 
-        self.assertEqual(built, {
+        self.assertEqual({k: v for k, v in built.items() if k != "analytics"}, {
             "action": "built",
             "documents": 2,
             "passages": 2,
@@ -363,7 +363,12 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "referenced_passages": 2,
             "unresolved_sources": 0,
         })
+        self.assertEqual(built["analytics"]["approved_entities"], 3)
+        self.assertEqual(built["analytics"]["approved_relationships"], 2)
+        self.assertEqual(built["analytics"]["isolated_entities"], 0)
         self.assertEqual(build_usage.calls, len(self.llm_requests))
+        self.assertEqual(build_usage.succeeded, build_usage.calls)
+        self.assertEqual(build_usage.failed, 0)
         self.assertGreater(build_usage.calls, 0)
 
         saved_llm_count = len(self.llm_requests)
