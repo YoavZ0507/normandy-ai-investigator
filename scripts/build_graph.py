@@ -22,8 +22,8 @@ from investigator.llm_client import RequestUsage, track_requests
 
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-MODEL = "nvidia/nemotron-3.5-super-vl:free"
-DEFAULT_EXTRACTION_OUTPUT_TOKENS = 2048
+MODEL = "deepseek/deepseek-v3.2"
+DEFAULT_EXTRACTION_OUTPUT_TOKENS = 6144
 DEFAULT_KEYWORD_OUTPUT_TOKENS = 512
 DEFAULT_MAX_CONCURRENCY = 10
 DEFAULT_REQUESTS_PER_MINUTE = 10

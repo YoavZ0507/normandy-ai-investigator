@@ -5,7 +5,7 @@ This document tracks the answering models selected for development and evaluatio
 | Tier | Model ID | Provider | Input price | Output price | Status |
 |---|---|---|---|---|---|
 | Free (Answering) | `nvidia/nemotron-3.5-super-vl:free` | OpenRouter / NVIDIA | $0 per 1M tokens | $0 per 1M tokens | Selected; transport, answering, and extraction pilot verified |
-| Paid (Graph Extraction) | `deepseek/deepseek-v3.2` | OpenRouter / DeepSeek | $0.26 per 1M tokens | $0.38 per 1M tokens | Selected for graph construction; 3-passage extraction pilot verified |
+| Paid (Graph Extraction) | `deepseek/deepseek-v3.2` | OpenRouter / DeepSeek | $0.26 per 1M tokens | $0.38 per 1M tokens | Selected for graph construction; full 110-passage graph built and verified |
 | Paid (Answering) | TBD | TBD | TBD | TBD | Selection pending |
 
 ## Free Model
@@ -62,6 +62,18 @@ Ran Q04, Q07, and Q12 in a single interactive CLI session after the successful Q
   - **Metrics:** 6/8 OpenRouter calls, all `finish_reason=stop`, 21,582 input tokens, 5,463 output tokens (27,045 total), **0.00921758 credits** reported across 6/6 calls, 270.39s sequential elapsed (providers: SiliconFlow 43–115s on pass 1, DeepInfra 10–18s on pass 2), 0 unresolved source references.
   - **Quality vs. Nemotron pilot:** Produced 58 entities (58/58 approved types) and 54 relationships (52/54 approved keywords vs. 55/77 for Nemotron; the 2 non-vocabulary labels were `Other`). Recovered both links missed by Nemotron (`Operation Totalise -> Caen`, `Canadian First Army -> Operation Totalise`), eliminated Nemotron's unsupported `Collins SUCCEEDED Bradley` and `VII Corps -> US First Army` relations, and did not invent missing years. Remaining limitations: day-only dates (e.g. `7 August`) were typed as `MONTH_YEAR`, and cross-document aliases (`1st Canadian Army`/`Canadian First Army`, `Hitler`/`Adolf Hitler`) remained separate nodes.
   - **Full 110-passage build estimate:** ~220 extraction calls plus merge summaries (capped at 260 calls), ~0.79M–0.95M input tokens and ~0.20M–0.24M output tokens, **~$0.34–$0.42** total cost.
+- **Full 110-passage Normandy graph build (December 22, 2026):**
+  - **Initial aborted attempt (`extraction_output_tokens=2048`):** Failed 6/12 documents due to `finish_reason=length` truncation on dense Order of Battle passages and exposed a silent `Featherless` provider failure (`HTTP 200` with `finish_reason="error"`). Added explicit `finish_reason="error"` rejection in `investigator/llm_client.py`, cleared the partial workspace, and raised `--extraction-output-tokens` to `6144` with user approval.
+  - **Completed two-wave build (`--model deepseek/deepseek-v3.2 --extraction-output-tokens 6144 --max-concurrency 15 --requests-per-minute 60`):**
+
+| Wave | Action | Calls (ok/failed) | Input tokens | Output tokens | Total tokens | Reported cost (credits) | Elapsed | Notes |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| Wave 1 | `BUILT` (partial) | 191 / 3 | 639,155 | 200,414 | 839,569 | 0.24794756 | 1,148.39s | 7/12 docs completed (`856` nodes, `924` edges), 168 LLM cache records saved; `3` HTTP 504 errors; 5 docs timed out in LightRAG's 480s worker queue; `0` truncations (max `4,434` output tokens). |
+| Wave 2 | `RESUMED` | 101 / 0 | 268,770 | 59,064 | 327,834 | 0.09135681 | 332.28s | Remaining 5/12 docs completed cleanly; `stop=101`; latency median `19.13s`, avg `30.16s`, max `127.77s`; providers: DeepInfra (`59`, avg `23.35s`, `0.041718`), SiliconFlow (`27`, avg `45.21s`, `0.026377`), Featherless (`15`, avg `29.86s`, `0.023261`). |
+| **Combined** | **Ready** | **292 / 3** | **907,925** | **259,478** | **1,167,403** | **0.33930437** | **1,480.67s** | **12/12 docs, 110/110 passages, 1,435 entities (99.2% approved types), 1,889 relationships (92.4% approved keywords), avg degree 2.63, 155 isolated entities, 110/110 referenced passages, 0 unresolved sources.** |
+
+  - **Reload verification:** `.venv/bin/python -m scripts.build_graph --max-calls 1` returned `Action: LOADED` in `0.35s` with `0/1` OpenRouter calls and zero Ollama embedding calls.
+  - **Budget check:** Pre-build balance was `$9.9532` (`$10.00` limit). Post-build OpenRouter balance was verified directly by the user.
 
 ## Paid Answering Model
 

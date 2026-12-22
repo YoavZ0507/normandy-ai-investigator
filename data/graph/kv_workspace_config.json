@@ -1,0 +1,66 @@
+{
+  "$meta/storage_identity": {
+    "schema_version": 1,
+    "updated_at": "2026-12-22T15:01:22.915788+00:00",
+    "updated_by": "lightrag.initialize_storages",
+    "value": {
+      "uuid": "eab84712-b497-4cec-ad39-a5775e0e5dc9"
+    },
+    "create_time": 1797951682,
+    "update_time": 1797951682,
+    "_id": "$meta/storage_identity"
+  },
+  "$meta/json_shard": {
+    "schema_version": 1,
+    "updated_at": "2026-12-22T15:01:22.915906+00:00",
+    "updated_by": "lightrag.initialize_storages",
+    "value": {
+      "workspace": ""
+    },
+    "create_time": 1797951682,
+    "update_time": 1797951682,
+    "_id": "$meta/json_shard"
+  },
+  "$default/embedding/entities": {
+    "schema_version": 1,
+    "workspace": "",
+    "updated_at": "2026-12-22T15:01:22.919266+00:00",
+    "updated_by": "lightrag.initialize_storages",
+    "value": {
+      "model": "embeddinggemma-2:270m",
+      "dim": 768,
+      "origin": "empty"
+    },
+    "create_time": 1797951682,
+    "update_time": 1797951682,
+    "_id": "$default/embedding/entities"
+  },
+  "$default/embedding/relationships": {
+    "schema_version": 1,
+    "workspace": "",
+    "updated_at": "2026-12-22T15:01:22.920002+00:00",
+    "updated_by": "lightrag.initialize_storages",
+    "value": {
+      "model": "embeddinggemma-2:270m",
+      "dim": 768,
+      "origin": "empty"
+    },
+    "create_time": 1797951682,
+    "update_time": 1797951682,
+    "_id": "$default/embedding/relationships"
+  },
+  "$default/embedding/chunks": {
+    "schema_version": 1,
+    "workspace": "",
+    "updated_at": "2026-12-22T15:01:22.920651+00:00",
+    "updated_by": "lightrag.initialize_storages",
+    "value": {
+      "model": "embeddinggemma-2:270m",
+      "dim": 768,
+      "origin": "empty"
+    },
+    "create_time": 1797951682,
+    "update_time": 1797951682,
+    "_id": "$default/embedding/chunks"
+  }
+}

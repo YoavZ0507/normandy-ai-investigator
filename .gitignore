@@ -6,5 +6,7 @@
 # Local search cache and Python bytecode
 /data/candidates/
 /data/graph_pilot/
+/data/graph/kv_store_llm_response_cache.json
+/data/graph/*.lock
 __pycache__/
 .venv/

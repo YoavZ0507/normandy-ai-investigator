@@ -80,10 +80,11 @@ class BuildGraphScriptTests(unittest.TestCase):
         status = build_graph.main([])
 
         self.assertEqual(status, 0)
+        self.assertEqual(build_graph.MODEL, "deepseek/deepseek-v3.2")
         self.assertEqual(captured, {"max_calls": 260, "requests_per_minute": 10})
         self.build.assert_awaited_once_with(
             model=build_graph.MODEL,
-            extraction_output_tokens=2048,
+            extraction_output_tokens=6144,
             keyword_output_tokens=512,
             passages_path=self.passages_path,
             documents_dir=self.documents_dir,
