@@ -4,8 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from investigator.graph_indexing import load_passages
+from investigator.graph_indexing import ingest_passages, load_passages
 
 
 class GraphIndexingTests(unittest.TestCase):
@@ -63,3 +65,59 @@ class GraphIndexingTests(unittest.TestCase):
         self.path.write_text("invalid JSON", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Invalid passage JSON"):
             load_passages(str(self.path))
+
+
+class GraphIngestionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.document = {
+            "document_id": "doc_a",
+            "title": "Command",
+            "source_url": "https://example.org/command",
+            "retrieved_at": "2026-12-19",
+            "text": "Colonel Rowan commanded Task Group Indigo.",
+        }
+        self.passage = {**self.document, "passage_id": "doc_a_p001"}
+        self.options = {
+            "model": "test/model", "extraction_output_tokens": 2048, "keyword_output_tokens": 256,
+        }
+        self.enterContext(patch("investigator.graph_indexing.load_documents", return_value=[self.document]))
+
+    async def test_ingest_passages_rejects_invalid_source_data_before_creating_client(self):
+        for grouped in (
+            {}, {"missing_doc": [self.passage]}, {"doc_a": []},
+            {"doc_a": [{**self.passage, "text": "Unknown text"}]},
+            {"doc_a": [{**self.passage, "source_url": "https://example.org/other"}]},
+            {"doc_a": [self.passage, self.passage]},
+        ):
+            with self.subTest(grouped=grouped):
+                with patch("investigator.graph_indexing.create_client") as constructor:
+                    with self.assertRaises(ValueError):
+                        await ingest_passages(grouped, **self.options)
+                    constructor.assert_not_called()
+
+    async def test_ingest_passages_reports_failed_documents_and_missing_sources(self):
+        for status, error in (
+            ({"status": "failed"}, "Graph ingestion failed for document doc_a"),
+            (None, "Graph ingestion failed for document doc_a"),
+            ({"status": "processed", "chunks_list": []}, "Graph chunk count"),
+            ({"status": "processed", "chunks_list": ["doc_a-doc_a_p001"]}, "Invalid graph source reference"),
+        ):
+            with self.subTest(status=status):
+                client = SimpleNamespace(
+                    working_dir="test-graph",
+                    initialize_storages=AsyncMock(),
+                    finalize_storages=AsyncMock(),
+                    apipeline_enqueue_documents=AsyncMock(return_value="test-track"),
+                    apipeline_process_enqueue_documents=AsyncMock(),
+                    doc_status=SimpleNamespace(get_by_id=AsyncMock(return_value=status)),
+                    text_chunks=SimpleNamespace(get_by_id=AsyncMock(return_value=None)),
+                )
+                with patch("investigator.graph_indexing.create_client", return_value=client):
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        await ingest_passages({"doc_a": [self.passage]}, **self.options)
+                client.apipeline_enqueue_documents.assert_awaited_once_with(
+                    input=[self.document["text"]], ids=["doc_a"], file_paths=["doc_a.json"],
+                    process_options="C",
+                )
+                client.apipeline_process_enqueue_documents.assert_awaited_once()
+                client.finalize_storages.assert_awaited_once()

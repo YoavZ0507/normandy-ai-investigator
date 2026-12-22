@@ -15,6 +15,7 @@ import faiss
 from lightrag import QueryParam
 
 from investigator import embeddings, lightrag_client, llm_client
+from investigator.graph_indexing import ingest_passages, load_passages
 from investigator.graph_schema import build_extraction_guidance
 
 
@@ -47,6 +48,20 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.graph_directory = self.directory / "graph"
+        self.documents_dir = self.directory / "documents"
+        self.documents_dir.mkdir()
+        self.passages_path = self.directory / "passages.json"
+        self.passages = []
+        for doc_id, text in PASSAGES.items():
+            document = {
+                "document_id": doc_id,
+                "title": doc_id,
+                "source_url": f"https://example.org/{doc_id}",
+                "retrieved_at": "2026-12-19",
+                "text": text,
+            }
+            (self.documents_dir / f"{doc_id}.json").write_text(json.dumps(document), encoding="utf-8")
+            self.passages.append({**document, "passage_id": f"{doc_id}_p001"})
         self.llm_requests = []
         self.extracted_passages = []
         self.keyword_requests = []
@@ -123,20 +138,20 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             working_dir=self.graph_directory,
         )
 
+    async def ingest_fixture(self):
+        self.passages_path.write_text(json.dumps({"passages": self.passages}), encoding="utf-8")
+        return await ingest_passages(
+            load_passages(self.passages_path),
+            model="test/model",
+            extraction_output_tokens=2048,
+            keyword_output_tokens=256,
+            documents_dir=self.documents_dir,
+            working_dir=self.graph_directory,
+        )
+
     async def test_build_persist_reload_and_retrieve_graph_evidence(self):
-        source_ids = {}
-        first = self.create_client()
-        async with lightrag_client.open_client(first) as client:
-            for doc_id, passage in PASSAGES.items():
-                await client.ainsert_custom_chunks(passage, [passage], doc_id=doc_id)
-            for entity in ("Colonel Rowan", "Task Group Indigo", "Hill Amber"):
-                self.assertTrue(await client.chunk_entity_relation_graph.has_node(entity))
-            for edge in EXPECTED_EDGES:
-                self.assertTrue(await client.chunk_entity_relation_graph.has_edge(*edge))
-                relation = await client.chunk_entity_relation_graph.get_edge(*edge)
-                source_ids[edge] = relation["source_id"]
-            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_nodes()), 3)
-            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_edges()), 2)
+        mapping = await self.ingest_fixture()
+        self.assertEqual(set(mapping.values()), {passage["passage_id"] for passage in self.passages})
 
         self.assertCountEqual(self.extracted_passages, PASSAGES.values())
         for filename in (
@@ -156,6 +171,8 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with lightrag_client.open_client(second) as client:
             self.assertEqual(len(self.embedding_requests), saved_embedding_count)
             self.assertEqual(len(self.llm_requests), saved_llm_count)
+            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_nodes()), 3)
+            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_edges()), 2)
             result = await client.aquery_data(
                 QUESTION, QueryParam(mode="hybrid", top_k=5, chunk_top_k=5, enable_rerank=False),
             )
@@ -175,13 +192,42 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     relation = retrieved_edges[edge]
                     self.assertEqual(relation["keywords"].lower(), keyword)
                     chunk_id = relation["source_id"]
-                    self.assertEqual(chunk_id, source_ids[edge])
+                    self.assertEqual(mapping[chunk_id], f"{doc_id}_p001")
                     self.assertEqual(retrieved_chunks[chunk_id], PASSAGES[doc_id])
                     source = await client.text_chunks.get_by_id(chunk_id)
                     self.assertEqual(source["content"], PASSAGES[doc_id])
                     self.assertEqual(source["full_doc_id"], doc_id)
+                    self.assertEqual(source["passage_id"], f"{doc_id}_p001")
+                    self.assertEqual(source["source_url"], f"https://example.org/{doc_id}")
 
         self.assertCountEqual(self.extracted_passages, PASSAGES.values())
         self.assertEqual(len(self.keyword_requests), 1)
         self.assertEqual(len(self.llm_requests), saved_llm_count + 1)
         self.assertTrue(any(text.startswith("task: question answering | query: ") for text in self.embedding_requests))
+
+    async def test_ingestion_preserves_distinct_passage_ids_for_repeated_text(self):
+        first = self.passages[0]
+        repeated = {**first, "passage_id": f"{first['document_id']}_p002"}
+        self.passages.insert(1, repeated)
+        document_path = self.documents_dir / f"{first['document_id']}.json"
+        document = json.loads(document_path.read_text(encoding="utf-8"))
+        document["text"] = f"{first['text']}\n\n{repeated['text']}"
+        document_path.write_text(json.dumps(document), encoding="utf-8")
+
+        mapping = await self.ingest_fixture()
+        self.assertEqual(len(mapping), 3)
+        chunk_ids = {chunk_id for chunk_id, passage_id in mapping.items() if passage_id in {
+            first["passage_id"], repeated["passage_id"],
+        }}
+        self.assertEqual(len(chunk_ids), 2)
+        index = faiss.read_index(str(self.graph_directory / "faiss_index_chunks.index"))
+        self.assertEqual(index.ntotal, 3)
+
+        async with lightrag_client.open_client(self.create_client()) as client:
+            for chunk_id in chunk_ids:
+                source = await client.text_chunks.get_by_id(chunk_id)
+                self.assertEqual(source["passage_id"], mapping[chunk_id])
+                self.assertEqual(source["content"], first["text"])
+                self.assertEqual(source["source_url"], first["source_url"])
+            edge = await client.chunk_entity_relation_graph.get_edge("Colonel Rowan", "Task Group Indigo")
+            self.assertEqual(set(edge["source_id"].split("<SEP>")), chunk_ids)

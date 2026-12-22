@@ -2,7 +2,7 @@
 
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,6 +27,7 @@ def create_client(
     keyword_output_tokens: int,
     working_dir: Path | str = GRAPH_DIR,
     tokenizer: Tokenizer | None = None,
+    chunking_func: Callable[..., object] | None = None,
 ) -> LightRAG:
     """Create a LightRAG instance with the approved local model and storages."""
     if not isinstance(model, str) or not model.strip():
@@ -49,6 +50,7 @@ def create_client(
         "query": MAX_OUTPUT_TOKENS,
         "vlm": MAX_OUTPUT_TOKENS,
     }
+    chunking_options = {"chunking_func": chunking_func} if chunking_func is not None else {}
     return LightRAG(
         working_dir=str(directory),
         workspace="",
@@ -82,6 +84,7 @@ def create_client(
         max_parallel_insert=1,
         enable_llm_cache=True,
         enable_llm_cache_for_entity_extract=True,
+        **chunking_options,
     )
 
 
