@@ -286,11 +286,17 @@ flowchart LR
 
 ### AD-022 — Shared Answering-Model Tokenizer
 
-- **Status:** Approved, subject to local availability and compatibility verification.
-- **Decision:** Use the NVIDIA Nemotron 3.5 Super VL tokenizer matching the selected answering model for evidence-token counting in both Ordinary RAG and GraphRAG. Obtain the tokenizer assets from the official model repository and use them locally. If the corresponding tokenizer cannot be obtained or used, choose one shared fallback tokenizer and explicitly label its counts as estimates, as the assignment permits.
-- **Internal LightRAG tokenizer:** The user approved using LightRAG's default `o200k_base` tokenizer for its internal processing. Downloaded the 3,613,922-byte public vocabulary into LightRAG's default local cache (`~/.tiktoken_cache`) and verified encode/decode and real client initialization. This is internal processing configuration. The shared evidence allowance and reported evidence-token counts will use the common tokenizer specified above.
-- **Rationale:** The answering model's tokenizer is the most direct way to count its input evidence. Sharing the tokenizer and counting rules gives both retrieval methods the same evidence allowance.
-- **Pending:** Verify tokenizer asset availability, compatibility with the served model, local loading, and the selected tokenizer's corpus count. Define evidence serialization and enforce the 2,000-token limit in both methods.
+- **Status:** Approved and verified (P18.1).
+- **Decision:** Use the NVIDIA Nemotron 3.5 Super VL tokenizer matching the selected answering model for evidence-token counting in both Ordinary RAG and GraphRAG. Obtain the tokenizer assets from the official model repository and use them locally without downloading model weights.
+- **Verified tokenizer identity and convention:**
+  - **Repository:** `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16` (`gated=False`).
+  - **Revision (`sha`):** `fb0ee0bc6b3f70342afd8d84cb80dbadbaa8a1fe`.
+  - **Local assets:** `data/tokenizers/nemotron-3.5-super-vl/tokenizer.json` (17,077,366 bytes, SHA-256 `d0432ad8b1c2984a2e2dca82e1933e3fd5628df6e95c51fba4c3ee9950dce299`) and `tokenizer_config.json` (619 bytes, `TokenizersBackend`, `model_max_length=1048576`).
+  - **Runtime & counting convention:** Pinned `tokenizers==1.0.0` in `requirements.txt`. `investigator/evidence_budget.py` loads the local file via `Tokenizer.from_file(...).compile()` with no network access and counts serialized evidence tokens via `encode(text, add_special_tokens=False)` (`is_estimate=False`).
+  - **Corpus verification (`M4-09`):** All 12 fixed source documents total `24,906` tokens (min `657`, max `5,531`); all 110 saved passages total `30,509` tokens (min `21`, median `282`, avg `277.4`, max `517`), confirming the collection substantially exceeds the 2,000-token evidence allowance.
+- **Internal LightRAG tokenizer:** The user approved using LightRAG's default `o200k_base` tokenizer for its internal processing. Downloaded the 3,613,922-byte public vocabulary into LightRAG's default local cache (`~/.tiktoken_cache`) and verified encode/decode and real client initialization. This is internal processing configuration. The shared evidence allowance and reported evidence-token counts use the NVIDIA tokenizer specified above.
+- **Rationale:** The answering model's tokenizer is the most direct way to count its input evidence. Sharing the tokenizer and counting rules gives both retrieval methods the same exact evidence allowance without needing estimation.
+- **Pending:** Define evidence serialization and enforce the 2,000-token limit in both methods (P18.2–P18.4), and display the tokenizer name and count in the CLI (P19.3). With user approval, `data/tokenizers/nemotron-3.5-super-vl/` is tracked in Git for offline reproducibility.
 - **Reference:** [NVIDIA model repository](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16).
 
 ### AD-023 — Graph-Aware Answering Evidence
