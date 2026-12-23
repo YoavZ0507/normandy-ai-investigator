@@ -1,10 +1,11 @@
 """Offline tests for the structured Hybrid retrieval adapter."""
 
 import unittest
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from investigator.graph_retrieval import retrieve_graph
+from investigator.graph_retrieval import resolve_graph_evidence, retrieve_graph
 
 
 class GraphRetrievalTests(unittest.IsolatedAsyncioTestCase):
@@ -84,3 +85,89 @@ class GraphRetrievalTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(type(error)) as caught:
                     await retrieve_graph("Question", self.client)
                 self.assertIs(caught.exception, error)
+
+
+class GraphEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.first = {
+            "passage_id": "doc_a_p001", "document_id": "doc_a", "title": "Command",
+            "source_url": "https://example.org/command", "retrieved_at": "2026-12-19",
+            "text": "Colonel Rowan commanded  Task Group Indigo.\n",
+        }
+        self.second = {
+            "passage_id": "doc_b_p001", "document_id": "doc_b", "title": "Operations",
+            "source_url": "https://example.org/operations", "retrieved_at": "2026-12-19",
+            "text": "Task Group Indigo captured Hill Amber.",
+        }
+        self.originals = [self.first, self.second]
+        self.retrieved = {
+            "entities": [{"entity_name": "Task Group Indigo"}],
+            "relationships": [
+                {"src_id": "Colonel Rowan", "tgt_id": "Task Group Indigo", "source_id": "c1<SEP>c2<SEP>c1", "description": "A command relationship."},
+                {"src_id": "Task Group Indigo", "tgt_id": "Hill Amber", "source_id": "c2", "description": "A capture relationship."},
+            ],
+            "chunks": [{"chunk_id": "c1", "content": self.first["text"]}],
+            "references": [], "metadata": {"query_mode": "hybrid"},
+        }
+        self.sources = [
+            {"_id": chunk_id, "passage_id": passage["passage_id"], "full_doc_id": passage["document_id"],
+             "content": passage["text"], "source_url": passage["source_url"]}
+            for chunk_id, passage in (("c1", self.first), ("c2", self.second))
+        ]
+        self.client = SimpleNamespace(text_chunks=SimpleNamespace(get_by_ids=AsyncMock(return_value=self.sources)))
+
+    async def test_resolves_direct_chunks_and_all_relationship_sources_in_order(self):
+        original_retrieval = deepcopy(self.retrieved)
+        result = await resolve_graph_evidence(self.retrieved, self.client, self.originals)
+
+        self.client.text_chunks.get_by_ids.assert_awaited_once_with(["c1", "c2"])
+        self.assertEqual(result["passages"], self.originals)
+        self.assertEqual(result["chunks"][0]["passage_id"], self.first["passage_id"])
+        self.assertEqual(result["relationships"][0], {
+            **self.retrieved["relationships"][0], "passage_ids": ["doc_a_p001", "doc_b_p001"],
+        })
+        self.assertEqual(result["relationships"][1]["passage_ids"], ["doc_b_p001"])
+        self.assertEqual(result["metadata"], self.retrieved["metadata"])
+        self.assertEqual(self.retrieved, original_retrieval)
+
+    async def test_deduplicates_original_passages_even_when_internal_ids_differ(self):
+        self.retrieved["chunks"].append({"chunk_id": "c3", "content": self.first["text"]})
+        self.client.text_chunks.get_by_ids.return_value = [self.sources[0], {**self.sources[0], "_id": "c3"}, self.sources[1]]
+        result = await resolve_graph_evidence(self.retrieved, self.client, self.originals)
+
+        self.client.text_chunks.get_by_ids.assert_awaited_once_with(["c1", "c3", "c2"])
+        self.assertEqual(result["passages"], self.originals)
+        self.assertEqual([chunk["passage_id"] for chunk in result["chunks"]], ["doc_a_p001", "doc_a_p001"])
+
+    async def test_returns_empty_evidence_without_storage_access(self):
+        retrieved = {"entities": [], "relationships": [], "chunks": [], "references": [], "metadata": {}}
+        result = await resolve_graph_evidence(retrieved, self.client, self.originals)
+        self.assertEqual(result, {**retrieved, "passages": []})
+        self.client.text_chunks.get_by_ids.assert_not_awaited()
+
+    async def test_rejects_missing_or_unknown_source_references(self):
+        for sources, error in (
+            ([self.sources[0]], "unexpected number"),
+            ([self.sources[0], None], "Missing or invalid graph source: c2"),
+            ([self.sources[0], {**self.sources[1], "passage_id": "unknown"}], "Unknown original passage"),
+            ([self.sources[0], {**self.sources[1], "_id": "c3"}], "Missing or invalid graph source"),
+        ):
+            with self.subTest(error=error):
+                self.client.text_chunks.get_by_ids.return_value = sources
+                with self.assertRaisesRegex(ValueError, error):
+                    await resolve_graph_evidence(self.retrieved, self.client, self.originals)
+
+    async def test_rejects_missing_relationship_provenance(self):
+        for source_id in (None, "", "c1<SEP>"):
+            with self.subTest(source_id=source_id):
+                self.retrieved["relationships"][0]["source_id"] = source_id
+                with self.assertRaisesRegex(ValueError, "relationship.*source reference"):
+                    await resolve_graph_evidence(self.retrieved, self.client, self.originals)
+        self.client.text_chunks.get_by_ids.assert_not_awaited()
+
+    async def test_rejects_source_content_or_metadata_that_differs_from_original(self):
+        for field, value in (("content", "Modified text"), ("source_url", "https://example.org/other"), ("full_doc_id", "unknown")):
+            with self.subTest(field=field):
+                self.client.text_chunks.get_by_ids.return_value = [self.sources[0], {**self.sources[1], field: value}]
+                with self.assertRaisesRegex(ValueError, "Graph source does not match original passage: doc_b_p001"):
+                    await resolve_graph_evidence(self.retrieved, self.client, self.originals)

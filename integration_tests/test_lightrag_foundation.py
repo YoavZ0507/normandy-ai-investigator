@@ -18,7 +18,7 @@ import faiss
 
 from investigator import embeddings, lightrag_client, llm_client
 from investigator.graph_indexing import GRAPH_METADATA_FILENAME, build_or_load_graph, ingest_passages, load_passages
-from investigator.graph_retrieval import retrieve_graph
+from investigator.graph_retrieval import resolve_graph_evidence, retrieve_graph
 from investigator.graph_schema import build_extraction_guidance
 from scripts import build_graph, check_live_extraction
 
@@ -235,6 +235,11 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "Colonel Rowan": "person", "Task Group Indigo": "military_unit", "Hill Amber": "location",
             })
             self.assertCountEqual([chunk["content"] for chunk in data["chunks"]], PASSAGES.values())
+            resolved = await resolve_graph_evidence(data, client, self.passages)
+            self.assertCountEqual(resolved["passages"], self.passages)
+            for relation in resolved["relationships"]:
+                doc_id, _ = EXPECTED_EDGES[frozenset((relation["src_id"], relation["tgt_id"]))]
+                self.assertEqual(relation["passage_ids"], [f"{doc_id}_p001"])
 
             retrieved_chunks = {chunk["chunk_id"]: chunk["content"] for chunk in data["chunks"]}
             retrieved_edges = {frozenset((row["src_id"], row["tgt_id"])): row for row in data["relationships"]}
