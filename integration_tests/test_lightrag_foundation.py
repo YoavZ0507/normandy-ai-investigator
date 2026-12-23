@@ -57,15 +57,7 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.passages_path = self.directory / "passages.json"
         self.passages = []
         for doc_id, text in PASSAGES.items():
-            document = {
-                "document_id": doc_id,
-                "title": doc_id,
-                "source_url": f"https://example.org/{doc_id}",
-                "retrieved_at": "2026-12-19",
-                "text": text,
-            }
-            (self.documents_dir / f"{doc_id}.json").write_text(json.dumps(document), encoding="utf-8")
-            self.passages.append({**document, "passage_id": f"{doc_id}_p001"})
+            self.add_fixture_passage(doc_id, text)
         self.llm_requests = []
         self.extracted_passages = []
         self.keyword_requests = []
@@ -76,6 +68,17 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(embeddings, "urlopen", side_effect=self.mock_ollama))
         # The actual tokenizer must already be cached; the integration must never download it.
         self.enterContext(patch("tiktoken.load.read_file", side_effect=AssertionError("Tokenizer cache required")))
+
+    def add_fixture_passage(self, doc_id, text):
+        document = {
+            "document_id": doc_id,
+            "title": doc_id,
+            "source_url": f"https://example.org/{doc_id}",
+            "retrieved_at": "2026-12-19",
+            "text": text,
+        }
+        (self.documents_dir / f"{doc_id}.json").write_text(json.dumps(document), encoding="utf-8")
+        self.passages.append({**document, "passage_id": f"{doc_id}_p001"})
 
     def mock_openrouter(self, request, **kwargs):
         self.assertEqual(request.full_url, llm_client.OPENROUTER_URL)
@@ -133,7 +136,9 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "title: none | text: ", "task: question answering | query: ",
             )))
             # Shared lexical features create a deterministic similarity space.
-            values = [float(word in text.lower()) for word in ("rowan", "indigo", "amber", "command", "captur")]
+            values = [float(word in text.lower()) for word in (
+                "rowan", "indigo", "amber", "command", "captur", "supply", "azure", "depot",
+            )]
             self.assertTrue(any(values), f"Unexpected embedding input: {text}")
             vectors.append(values + [0.0] * (embeddings.EMBEDDING_DIMENSIONS - len(values)))
         return io.BytesIO(json.dumps({"embeddings": vectors}).encode())
@@ -261,6 +266,63 @@ class LightRAGFoundationIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.keyword_requests), 1)
         self.assertEqual(len(self.llm_requests), saved_llm_count + 1)
         self.assertTrue(any(text.startswith("task: question answering | query: ") for text in self.embedding_requests))
+
+    async def test_hybrid_retrieval_resolves_multi_hop_evidence_with_distractor(self):
+        relevant_passages = self.passages.copy()
+        distractor = "Operation Supply established a depot at Port Azure."
+        self.add_fixture_passage("synthetic_supply", distractor)
+        self.enterContext(patch.dict(PASSAGES, {"synthetic_supply": distractor}))
+        self.enterContext(patch.dict(EXTRACTIONS, {distractor: (
+            "entity<|#|>Operation Supply<|#|>MILITARY_OPERATION<|#|>Operation Supply established a depot.\n"
+            "entity<|#|>Port Azure<|#|>LOCATION<|#|>Port Azure housed a supply depot.\n"
+            "relation<|#|>Operation Supply<|#|>Port Azure<|#|>OCCURRED_AT<|#|>Operation Supply established a depot at Port Azure.\n"
+            "<|COMPLETE|>"
+        )}))
+        action, _ = await self.build_fixture()
+        self.assertEqual(action, "built")
+        self.assertCountEqual(self.extracted_passages, PASSAGES.values())
+        self.llm_requests.clear()
+        self.embedding_requests.clear()
+
+        async with lightrag_client.open_client(self.create_client()) as client:
+            self.assertEqual(len(await client.chunk_entity_relation_graph.get_all_edges()), 3)
+            retrieved = await retrieve_graph(QUESTION, client, top_k=2, chunk_top_k=1)
+            resolved = await resolve_graph_evidence(retrieved, client, self.passages)
+
+        self.assertEqual(retrieved["metadata"]["query_mode"], "hybrid")
+        self.assertEqual({row["entity_name"] for row in retrieved["entities"]}, {
+            "Colonel Rowan", "Task Group Indigo", "Hill Amber",
+        })
+        self.assertCountEqual(
+            [frozenset((row["src_id"], row["tgt_id"])) for row in resolved["relationships"]],
+            EXPECTED_EDGES,
+        )
+        self.assertCountEqual(resolved["passages"], relevant_passages)
+        self.assertEqual(len(retrieved["chunks"]), 1)
+        self.assertEqual(len(resolved["passages"]), 2)
+        for relation in resolved["relationships"]:
+            doc_id, _ = EXPECTED_EDGES[frozenset((relation["src_id"], relation["tgt_id"]))]
+            self.assertEqual(relation["passage_ids"], [f"{doc_id}_p001"])
+
+        self.assertEqual(
+            [row["chunk_id"] for row in resolved["chunks"]],
+            [row["chunk_id"] for row in retrieved["chunks"]],
+        )
+        self.assertEqual(
+            [(row["src_id"], row["tgt_id"]) for row in resolved["relationships"]],
+            [(row["src_id"], row["tgt_id"]) for row in retrieved["relationships"]],
+        )
+        ordered_ids = [chunk["passage_id"] for chunk in resolved["chunks"]]
+        for relation in resolved["relationships"]:
+            ordered_ids.extend(relation["passage_ids"])
+        self.assertEqual(
+            [passage["passage_id"] for passage in resolved["passages"]],
+            list(dict.fromkeys(ordered_ids)),
+        )
+        self.assertEqual(len(self.keyword_requests), 1)
+        self.assertEqual(len(self.llm_requests), 1)
+        self.assertIn("task: question answering | query: Hill Amber", self.embedding_requests)
+        self.assertIn("task: question answering | query: command, capture", self.embedding_requests)
 
     async def test_resumes_interrupted_build_without_reextracting_completed_document(self):
         self.fail_passage = PASSAGES["synthetic_operation"]
