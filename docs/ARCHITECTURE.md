@@ -352,6 +352,19 @@ flowchart LR
 - **Full-corpus verification:** Verified populated entity (`1,435` vectors), relationship (`1,889` vectors), and chunk (`110` vectors) FAISS indexes in `data/graph/` and zero-call reload. Live Hybrid retrieval verification remains in P17/P20.
 - **Reference:** [LightRAG FAISS storage documentation](https://github.com/HKUDS/LightRAG/blob/main/docs/ProgramingWithCore.md#using-faiss-storage).
 
+### AD-028 — Langfuse Cloud Observability and Evaluation Dataset
+
+- **Status:** Approved (M5).
+- **Decision:** Use Langfuse Cloud (free Hobby Plan, no credit card required) with the pinned Python SDK (`langfuse==5.3.0`) to store the 8-question evaluation dataset (`normandy-evaluation-8`) and trace both Ordinary RAG and GraphRAG comparison runs. Load `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` exclusively from environment variables / local `.env` (gitignored).
+- **Rationale:** Langfuse's backend uses PostgreSQL, ClickHouse, Redis, and object storage; Langfuse Cloud avoids operating a heavy multi-container Docker stack on the user's machine while satisfying `T05`, `M5-01`, `M5-02`, and `B05`.
+- **Dataset isolation:** Each dataset item stores only `question_id` and `question` in `input` and stores `expected_answer` and `supporting_passage_ids` in `expected_output`. Measured query runs consume only `question` and never open `expected_answers.json` or pass `expected_output` into retrieval indexes or prompts (`M1-09`).
+
+### AD-029 — Cache-Free Measured Runs and Separated Human Judgment Workflow
+
+- **Status:** Approved (M5).
+- **Decision:** Run all 16 measured comparison queries (8 evaluation questions x 2 methods) using `nvidia/nemotron-3.5-super-vl:free` (`reasoning=false`, shared `FIXED_ANSWER_INSTRUCTIONS`, 2,000-token evidence budget, verified exact NVIDIA Nemotron tokenizer, no conversation history) while reusing persisted indexes (`data/vector_index.faiss`, `data/graph/`) and explicitly disabling LightRAG's LLM/query cache (`enable_llm_cache=False`, `M5-04`). Separate execution (`scripts/run_comparison.py`, zero access to `expected_answers.json`) from human judgment and Langfuse scoring (`scripts/score_comparison.py`, zero LLM imports/calls), displaying full cited passage texts alongside expected answers so the user enters both required judgments (`M5-06`) before generating the 16-row comparison table and separate indexing table (`M5-07`–`M5-09`).
+- **Rationale:** Disabling LightRAG's LLM cache ensures every GraphRAG run genuinely performs keyword extraction and answer generation. Separating execution from scoring structurally prevents expected-answer leakage into prompts while syncing human judgments cleanly to Langfuse traces and reproducible Markdown tables.
+
 ## Open Questions
 
 1. The paid answering model.

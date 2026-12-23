@@ -29,10 +29,13 @@ def create_client(
     tokenizer: Tokenizer | None = None,
     chunking_func: Callable[..., object] | None = None,
     max_concurrency: int = 1,
+    enable_llm_cache: bool = True,
 ) -> LightRAG:
     """Create a LightRAG instance with the approved local model and storages."""
     if not isinstance(model, str) or not model.strip():
         raise ValueError("model must not be empty")
+    if type(enable_llm_cache) is not bool:
+        raise ValueError("enable_llm_cache must be a boolean")
     for name, limit in (
         ("extraction_output_tokens", extraction_output_tokens),
         ("keyword_output_tokens", keyword_output_tokens),
@@ -43,8 +46,10 @@ def create_client(
 
     directory = Path(working_dir).resolve()
     logger.info(
-        "Configuring LightRAG: directory=%s model=%s extraction_max_tokens=%d keyword_max_tokens=%d max_concurrency=%d",
-        directory, model, extraction_output_tokens, keyword_output_tokens, max_concurrency,
+        "Configuring LightRAG: directory=%s model=%s extraction_max_tokens=%d "
+        "keyword_max_tokens=%d max_concurrency=%d enable_llm_cache=%s",
+        directory, model, extraction_output_tokens, keyword_output_tokens,
+        max_concurrency, enable_llm_cache,
     )
     role_limits = {
         "extract": extraction_output_tokens,
@@ -85,8 +90,8 @@ def create_client(
         llm_model_max_async=max_concurrency,
         max_parallel_insert=max_concurrency,
         entity_extract_max_gleaning=1,
-        enable_llm_cache=True,
-        enable_llm_cache_for_entity_extract=True,
+        enable_llm_cache=enable_llm_cache,
+        enable_llm_cache_for_entity_extract=enable_llm_cache,
         **chunking_options,
     )
 

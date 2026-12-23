@@ -27,6 +27,11 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P18 — Shared evidence budget | P17 | Shared tokenizer and relevance-ordered selection enforcing the 2,000-token evidence allowance in both methods | COMPLETED |
 | P19 — GraphRAG querying and CLI | P18 | Interactive method selection, common answering pipeline, evidence-token output, and graph inspection | COMPLETED |
 | P20 — GraphRAG integration verification | P19 | Offline and approved live development-question checks covering every M4 requirement | COMPLETED |
+| P21 — Langfuse setup, dataset, and cache-free controls | P20 | Pinned Langfuse SDK, verified 8-question evaluation dataset in Langfuse Cloud, and configurable `enable_llm_cache=False` for measured runs | COMPLETED |
+| P22 — End-to-end Langfuse tracing and measurement instrumentation | P21 | Hierarchical Langfuse traces (retrieval with passed passages, keyword/answering generations), per-query latency/tokens/cost, and failure capture verified offline | NOT_STARTED |
+| P23 — Measured 8-question comparison run | P22 | All 16 measured runs (8 evaluation questions x 2 methods) executed under identical settings with caches disabled, traced in Langfuse, and saved with separate indexing metrics | NOT_STARTED |
+| P24 — Manual judgment workflow, Langfuse scoring, and comparison table | P23 | Human correctness and citation-support judgments recorded against expected answers, synced as Langfuse scores, and rendered as a 16-row table plus separate indexing table | NOT_STARTED |
+| P25 — Failure analysis, M5 review, and submission readiness | P24 | Category-level comparison conclusions, full M1–M5 verification, secret/corpus hygiene checks, and personal demonstration notes | NOT_STARTED |
 
 ## Part 2 — Implementation Steps
 
@@ -270,6 +275,46 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 **Exit criteria:** Met. Offline and live development checks verify the complete GraphRAG workflow, interactive and CLI method selection, shared 2,000-token evidence budgeting with exact NVIDIA tokenization, common answering settings, and every M4 requirement (`M4-01`–`M4-09`). Formal held-out comparison on the eight evaluation questions remains for M5.
 
+### P21 — Langfuse Setup, Dataset, and Cache-Free Controls (T05, M5-01, M5-04, M1-09, B03–B05)
+
+- [x] **21.1 — SDK installation and cache-free client control.** Install and pin `langfuse` in `requirements.txt` and verify `pip check`. Add `enable_llm_cache: bool = True` to `create_client()` in `investigator/lightrag_client.py` (forwarding to both `enable_llm_cache` and `enable_llm_cache_for_entity_extract`) so measured M5 runs can disable LightRAG's LLM/query cache while preserving default behavior. Verify with offline unit tests in `tests/test_lightrag_client.py`.
+  - Installed and pinned `langfuse==5.3.0` (`pip check` clean). Added boolean-validated `enable_llm_cache: bool = True` to `create_client()` and verified `enable_llm_cache=False` forwarding in `tests/test_lightrag_client.py`.
+- [x] **21.2 — Langfuse client config and evaluation dataset builder.** Implement `investigator/tracing.py` with `load_langfuse_config()` (reading `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL`/`LANGFUSE_HOST` from environment/`.env` without logging secrets), `create_langfuse_client()`, `build_evaluation_dataset_items()` (joining `data/evaluation/questions.json` as `input` and `data/evaluation/expected_answers.json` as `expected_output` by `question_id` with stable item IDs and 8-item category validation), and idempotent `sync_evaluation_dataset()` calling `flush()`. Verify with offline unit tests in `tests/test_tracing.py`.
+  - Implemented `investigator/tracing.py`, `scripts/sync_langfuse_dataset.py`, and focused unit tests in `tests/test_tracing.py`. Verified secret redaction, real 8-question evaluation dataset validation (2 per category, zero expected answers in `input`), idempotent upsert, `flush()` on success and failure, and CLI auth checks. All 237 unit tests passed offline.
+- [x] **21.3 — Live Langfuse Cloud auth and dataset sync.** Add `scripts/sync_langfuse_dataset.py` to run `auth_check()` and sync the 8-question dataset (`normandy-evaluation-8`) to Langfuse Cloud Hobby Plan with zero OpenRouter calls. Verify offline via unit tests and live against the user's Langfuse Cloud project.
+  - Verified live via `.venv/bin/python -m scripts.sync_langfuse_dataset`: `Status: PASS` in `1.47s` against `https://cloud.langfuse.com`; `auth_check()` succeeded and synced all 8 held-out evaluation items (`Q02, Q03, Q05, Q06, Q08, Q09, Q10, Q11`, 2 per category) into dataset `normandy-evaluation-8` with zero OpenRouter calls and zero secret exposure.
+
+**Exit criteria:** Met. Pinned `langfuse==5.3.0`, verified `enable_llm_cache=False` switch, 237 offline unit tests passing, and 8-item evaluation dataset verified live in Langfuse Cloud without exposing secrets.
+
+### P22 — End-to-End Langfuse Tracing and Measurement Instrumentation (M5-02, M5-03, M5-07, M5-08, G07)
+
+- [ ] **22.1 — Per-query OpenRouter call capture and cache-free querying hook.** Ensure per-query OpenRouter token usage, cost, latency, and call details (distinguishing retrieval keyword calls from answering calls) are captured per `(question, method)` invocation, and support passing `enable_llm_cache=False` when opening the GraphRAG client for measured runs. Verify offline with mocked HTTP calls.
+- [ ] **22.2 — Hierarchical Langfuse tracing wrapper.** Extend `investigator/tracing.py` to wrap each `(question, method)` run in a root Langfuse observation linked to its dataset item and run name, recording a child retrieval observation (including exact passages passed to the model, token count, and GraphRAG nodes/relationships), child generation observations for retrieval keyword extraction and final answering (model, prompts, outputs, usage, cost), citation resolution status, complete wall-clock elapsed time, and clean failure recording (`FAILED` + `N/A` unavailable fields), always flushing in `finally`.
+- [ ] **22.3 — Offline tracing integration verification.** Verify both Ordinary RAG and GraphRAG traced runs offline with mocked Langfuse, OpenRouter, and Ollama clients, confirming nested observations, passed passages recorded in retrieval output, aggregated retrieval+answering tokens/cost, `enable_llm_cache=False`, failure capture, and zero leakage of `expected_answers.json` into prompts.
+
+**Exit criteria:** Offline unit and integration tests verify complete Langfuse trace hierarchy, accurate end-to-end measurement (including retrieval LLM calls), disabled caches, and graceful failure capture.
+
+### P23 — Measured 8-Question Comparison Run (M5-03, M5-04, M5-05, M5-07–M5-09, R08, B01, B02)
+
+- [ ] **23.1 — Comparison runner script.** Implement `scripts/run_comparison.py` (with offline unit tests) to run Ordinary RAG and GraphRAG on all 8 evaluation questions (`data/evaluation/questions.json` only — never opening `expected_answers.json`) with identical settings (`nvidia/nemotron-3.5-super-vl:free`, `reasoning=false`, `token_limit=2000`, no conversation history, `enable_llm_cache=False`, bounded call cap and `requests_per_minute=10`), display each answer and its exact citations, capture all 16 rows (including failures and `N/A` fields), record separate indexing metrics, and persist raw results + `trace_id`s locally.
+- [ ] **23.2 — Approved live 16-run comparison execution.** Check OpenRouter balance before running, execute `.venv/bin/python -m scripts.run_comparison` across all 8 evaluation questions x 2 methods (free model, expected ~24 calls, `$0.00`), verify all 16 traces appear in Langfuse Cloud under the two dataset runs, and re-check OpenRouter balance afterward.
+
+**Exit criteria:** All 16 measured runs completed under identical cache-free conditions, traced in Langfuse Cloud, displayed with citations, and persisted with separate indexing metrics.
+
+### P24 — Manual Judgment Workflow, Langfuse Scoring, and Comparison Table (M5-06–M5-09, R09)
+
+- [ ] **24.1 — Interactive judgment and scoring script.** Implement `scripts/score_comparison.py` (with offline unit tests, zero LLM imports/calls) to display each of the 16 results alongside its full cited passage texts and `data/evaluation/expected_answers.json`, record the user's two judgments (`correct`/`partly correct`/`incorrect` and `supported`/`not supported` + optional note), upload both judgments as Langfuse scores on each `trace_id`, and render the 16-row comparison table (including failures and `N/A`) plus separate indexing table into `docs/COMPARISON.md`.
+- [ ] **24.2 — Complete human review and generate final tables.** User reviews all 16 results and enters both judgments; verify all 16 score pairs appear in Langfuse Cloud and verify the generated 16-row comparison table and separate indexing table in `docs/COMPARISON.md`.
+
+**Exit criteria:** All 16 results have human-verified correctness and citation-support judgments synced to Langfuse and displayed in one row per `(question, method)` alongside latency, tokens/cost, and separate indexing metrics.
+
+### P25 — Failure Analysis, M5 Review, and Submission Readiness (R08, R09, M1-09–M1-11, G03, G08–G10, B04)
+
+- [ ] **25.1 — Comparative analysis and conclusions.** Document in `docs/COMPARISON.md` when Ordinary RAG helps, when GraphRAG helps, and where each fails across all four question categories (direct, multi-document, unclear/conflicting, missing), grounded in the measured table and Langfuse traces.
+- [ ] **25.2 — Final M5 review and submission checklist.** Run all offline unit and integration tests, verify fixed corpus (`6941dbc`) and zero secrets in code/Git/logs, update `docs/REQUIREMENTS.md` and `docs/ROADMAP.md`, confirm private GitHub repo + `dk8827` collaborator invite, and prepare concise demonstration notes for the user's personal voice recording.
+
+**Exit criteria:** All M1–M5 requirements verified, full offline test suite passes, repository and secrets hygiene confirmed, and personal recording checklist ready.
+
 ## Future Tasks
 
 - [ ] Add a configurable reasoning on/off flag to the querying CLI and LLM client.
@@ -278,4 +323,4 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ## Later Milestones
 
-Ordinary RAG (M3) and GraphRAG (M4, P15–P20) are complete and verified. The formal comparison of the two retrieval methods on the eight held-out evaluation questions and detailed M5 instructions remain pending.
+Ordinary RAG (M3) and GraphRAG (M4, P15–P20) are complete and verified. Milestone 5 formal comparison and Langfuse evaluation are planned in P21–P25.

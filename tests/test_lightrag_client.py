@@ -66,13 +66,15 @@ class LightRAGClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(options["entity_extract_max_gleaning"], 1)
         self.assertTrue(options["enable_llm_cache"])
 
-    def test_create_client_configures_parallel_extraction_and_keeps_second_pass(self):
+    def test_create_client_configures_parallel_extraction_and_cache_control(self):
         with patch.object(lightrag_client, "LightRAG") as constructor:
-            lightrag_client.create_client(**self.options, max_concurrency=10)
+            lightrag_client.create_client(**self.options, max_concurrency=10, enable_llm_cache=False)
         options = constructor.call_args.kwargs
         self.assertEqual(options["llm_model_max_async"], 10)
         self.assertEqual(options["max_parallel_insert"], 10)
         self.assertEqual(options["entity_extract_max_gleaning"], 1)
+        self.assertFalse(options["enable_llm_cache"])
+        self.assertFalse(options["enable_llm_cache_for_entity_extract"])
         self.assertTrue(all(role["max_async"] == 10 for role in options["role_llm_configs"].values()))
 
     def test_rejects_invalid_configuration_before_constructing_client(self):
@@ -81,6 +83,7 @@ class LightRAGClientTests(unittest.IsolatedAsyncioTestCase):
             {"extraction_output_tokens": True}, {"keyword_output_tokens": -1},
             {"keyword_output_tokens": "512"},
             {"max_concurrency": 0}, {"max_concurrency": True},
+            {"enable_llm_cache": "false"}, {"enable_llm_cache": 0},
         ):
             with self.subTest(overrides=overrides):
                 with patch.object(lightrag_client, "LightRAG") as constructor:
