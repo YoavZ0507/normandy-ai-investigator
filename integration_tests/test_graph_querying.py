@@ -4,7 +4,7 @@ Run with: .venv/bin/python -m unittest integration_tests.test_graph_querying -v
 """
 
 import asyncio
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
 import json
 import os
@@ -15,7 +15,16 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from investigator import answering, embeddings, graph_indexing, indexing, lightrag_client, llm_client, querying
+from investigator import (
+    answering,
+    embeddings,
+    graph_indexing,
+    indexing,
+    lightrag_client,
+    llm_client,
+    querying,
+    tracing,
+)
 from investigator.evidence_budget import EVIDENCE_TOKEN_LIMIT, TOKENIZER_NAME, load_evidence_tokenizer
 
 
@@ -512,6 +521,151 @@ class WholeSystemDualMethodIntegrationTests(unittest.TestCase):
         self.assertIn("79th Infantry Division", graph_output)
         self.assertIn("314th Infantry Regiment", graph_output)
         self.assertIn("Goodbye.", graph_output)
+
+    def test_traced_dual_method_cache_disabled_and_worker_telemetry(self):
+        """Verify real FAISS + real LightRAG(enable_llm_cache=False) under Langfuse tracing."""
+        class FakeObs:
+            def __init__(self, rec: dict, tid: str) -> None:
+                self.rec = rec
+                self.trace_id = tid
+
+            def update(self, **kwargs) -> "FakeObs":
+                self.rec["updates"].append(kwargs)
+                return self
+
+        class FakeLangfuse:
+            def __init__(self, tid: str) -> None:
+                self.tid = tid
+                self.observations: list[dict] = []
+                self._stack: list[str] = []
+
+            @contextmanager
+            def start_as_current_observation(self, **kwargs):
+                rec = {**kwargs, "parent": self._stack[-1] if self._stack else None, "updates": []}
+                self.observations.append(rec)
+                self._stack.append(kwargs["name"])
+                try:
+                    yield FakeObs(rec, self.tid)
+                finally:
+                    self._stack.pop()
+
+        index, passages = indexing.build_or_load_index(
+            documents_dir=self.documents_dir,
+            output_dir=self.output_dir,
+        )
+        passages_path = self.output_dir / indexing.PASSAGES_FILENAME
+        asyncio.run(
+            graph_indexing.build_or_load_graph(
+                model=self.model,
+                extraction_output_tokens=6144,
+                keyword_output_tokens=512,
+                passages_path=passages_path,
+                documents_dir=self.documents_dir,
+                working_dir=self.graph_dir,
+            )
+        )
+
+        # Reject cache-enabled real LightRAG client.
+        cached_client = lightrag_client.create_client(
+            model=self.model,
+            extraction_output_tokens=6144,
+            keyword_output_tokens=512,
+            working_dir=self.graph_dir,
+            enable_llm_cache=True,
+        )
+        with self.assertRaisesRegex(ValueError, "enable_llm_cache=False"):
+            asyncio.run(tracing.run_traced_graph_query(
+                question_id="Q04",
+                question=self.q04,
+                category="multi_document",
+                client=cached_client,
+                passages=passages,
+                model=self.model,
+                tokenizer=self.tokenizer,
+                langfuse_client=FakeLangfuse("trace-rejected"),
+            ))
+
+        self.captured_answers.clear()
+        with llm_client.track_requests(20) as usage:
+            ord_lf = FakeLangfuse("trace-ord-int")
+            ord_row = tracing.run_traced_ordinary_query(
+                question_id="Q04",
+                question=self.q04,
+                category="multi_document",
+                index=index,
+                passages=passages,
+                model=self.model,
+                tokenizer=self.tokenizer,
+                langfuse_client=ord_lf,
+                top_k=3,
+                usage=usage,
+            )
+
+            async def run_two_graph_queries():
+                uncached_client = lightrag_client.create_client(
+                    model=self.model,
+                    extraction_output_tokens=6144,
+                    keyword_output_tokens=512,
+                    working_dir=self.graph_dir,
+                    enable_llm_cache=False,
+                )
+                async with lightrag_client.open_client(uncached_client):
+                    lf_1 = FakeLangfuse("trace-grp-1")
+                    row_1 = await tracing.run_traced_graph_query(
+                        question_id="Q04",
+                        question=self.q04,
+                        category="multi_document",
+                        client=uncached_client,
+                        passages=passages,
+                        model=self.model,
+                        tokenizer=self.tokenizer,
+                        langfuse_client=lf_1,
+                        top_k=3,
+                        chunk_top_k=3,
+                        usage=usage,
+                    )
+                    lf_2 = FakeLangfuse("trace-grp-2")
+                    row_2 = await tracing.run_traced_graph_query(
+                        question_id="Q04",
+                        question=self.q04,
+                        category="multi_document",
+                        client=uncached_client,
+                        passages=passages,
+                        model=self.model,
+                        tokenizer=self.tokenizer,
+                        langfuse_client=lf_2,
+                        top_k=3,
+                        chunk_top_k=3,
+                        usage=usage,
+                    )
+                    return lf_1, row_1, lf_2, row_2
+
+            grp_lf_1, grp_row_1, grp_lf_2, grp_row_2 = asyncio.run(run_two_graph_queries())
+
+        self.assertEqual(ord_row["status"], "ok")
+        self.assertEqual((ord_row["llm_calls"], ord_row["retrieval_llm_calls"], ord_row["answering_llm_calls"]), (1, 0, 1))
+        self.assertEqual(ord_row["total_tokens"], 145)
+        self.assertTrue(ord_row["passages_passed_to_model"])
+
+        for label, lf, row in (("run1", grp_lf_1, grp_row_1), ("run2_uncached", grp_lf_2, grp_row_2)):
+            with self.subTest(graph_run=label):
+                self.assertEqual(row["status"], "ok")
+                self.assertEqual((row["llm_calls"], row["retrieval_llm_calls"], row["answering_llm_calls"]), (2, 1, 1))
+                self.assertEqual(row["total_tokens"], 290)
+                self.assertEqual(row["cost_credits"], 0.0)
+                self.assertTrue(row["passages_passed_to_model"])
+                by_name = {obs["name"]: obs for obs in lf.observations}
+                self.assertEqual(
+                    set(by_name),
+                    {"graph_rag_query", "graph_retrieval", "retrieval_keyword_extraction", "answer_generation"},
+                )
+                self.assertEqual(by_name["retrieval_keyword_extraction"]["parent"], "graph_retrieval")
+                self.assertEqual(by_name["retrieval_keyword_extraction"]["usage_details"]["total"], 145)
+                self.assertEqual(by_name["answer_generation"]["usage_details"]["total"], 145)
+
+        for _, prompt in self.captured_answers:
+            for secret_eval in self.eval_answers:
+                self.assertNotIn(secret_eval, prompt)
 
 
 if __name__ == "__main__":

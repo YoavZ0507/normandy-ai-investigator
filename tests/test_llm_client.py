@@ -343,3 +343,58 @@ class LLMClientTests(unittest.TestCase):
         self.assertNotIn("private history", output)
         self.assertIn("messages=3", output)
         self.assertIn("max_tokens=2048", output)
+
+    def test_tracked_requests_record_per_call_telemetry_and_slicing(self):
+        ok_payload = {
+            "id": "gen-1",
+            "model": "served/model",
+            "provider": "Nvidia",
+            "choices": [{"finish_reason": "stop", "message": {"content": "Answer text"}}],
+            "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150, "cost": 0.0},
+        }
+        err_payload = {
+            "id": "gen-2",
+            "model": "served/model",
+            "provider": "Featherless",
+            "choices": [{"finish_reason": "error", "message": {"content": "bad"}}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 2, "total_tokens": 52, "cost": 0.0001},
+        }
+        self.send.side_effect = [
+            io.BytesIO(json.dumps(ok_payload).encode()),
+            io.BytesIO(json.dumps(err_payload).encode()),
+            HTTPError(llm_client.OPENROUTER_URL, 429, "Rate limit", {}, None),
+        ]
+        with llm_client.track_requests(5) as usage:
+            self.assertEqual(usage.record_count(), 0)
+            self.assertEqual(llm_client.generate(self.prompt, self.model), "Answer text")
+            after_first = usage.record_count()
+            self.assertEqual(after_first, 1)
+            with self.assertRaisesRegex(RuntimeError, "error finish_reason"):
+                llm_client.generate(self.prompt, self.model)
+            with self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+                llm_client.generate(self.prompt, self.model)
+
+        all_records = usage.records_since(0)
+        self.assertEqual(len(all_records), 3)
+        self.assertEqual(all_records[0]["generation_id"], "gen-1")
+        self.assertEqual(all_records[0]["model"], "served/model")
+        self.assertEqual(all_records[0]["provider"], "Nvidia")
+        self.assertTrue(all_records[0]["ok"])
+        self.assertEqual(
+            (all_records[0]["input_tokens"], all_records[0]["output_tokens"], all_records[0]["total_tokens"]),
+            (120, 30, 150),
+        )
+        self.assertEqual(all_records[0]["cost"], 0.0)
+
+        tail = usage.records_since(after_first)
+        self.assertEqual(len(tail), 2)
+        self.assertFalse(tail[0]["ok"])
+        self.assertEqual(tail[0]["error"], "provider_error")
+        self.assertEqual(tail[0]["total_tokens"], 52)
+        self.assertFalse(tail[1]["ok"])
+        self.assertEqual(tail[1]["error"], "HTTP 429")
+        self.assertIsNone(tail[1]["total_tokens"])
+        self.assertIsNone(tail[1]["cost"])
+
+        tail[0]["provider"] = "mutated"
+        self.assertEqual(usage.call_records[1]["provider"], "Featherless")
