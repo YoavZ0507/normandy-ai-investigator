@@ -54,6 +54,26 @@ Ran Q04, Q07, and Q12 in a single interactive CLI session after the successful Q
 - **Session:** All three queries completed, and `exit` ended the interactive session with exit status 0. The three requests consumed 6,032 input tokens and 168 output tokens with a total reported cost of zero credits.
 - **Conclusion:** Live transport, retrieval, answering, citation resolution, and CLI interaction are verified on the development questions. The two evidence-coverage limitations should be considered when comparing Ordinary RAG with GraphRAG. These development results are preliminary and independent of the held-out evaluation.
 
+### Live M4 Dual-Method Development Verification — December 23, 2026
+
+Ran `.venv/bin/python -m scripts.check_live_m4` against the persisted Normandy FAISS index (`110` passages) and persisted Normandy graph (`data/graph/`, `1,435` entities, `1,889` relationships) on all four development questions (`Q01`, `Q04`, `Q07`, `Q12`) using `nvidia/nemotron-3.5-super-vl:free` for both answering and LightRAG keyword extraction, `reasoning_enabled=false`, `top_k=5`, `chunk_top_k=5`, `token_limit=2000`, and the verified local NVIDIA Nemotron tokenizer (`is_estimate=False`).
+
+| Question | Method | Evidence tokens | OpenRouter `input_tokens` | Citations | Graph evidence | Elapsed | Observed assessment |
+|---|---|---:|---:|---|---|---:|---|
+| Q01 | Ordinary RAG | 1,973 / 2,000 | 2,137 (Δ=164) | 2 (`doc_bd9131230a06_p002`, `doc_5ed8eb60733e_p002`) | — | 2.72s | Correct full answer, two documents cited |
+| Q01 | GraphRAG | 1,979 / 2,000 | 2,143 (Δ=164) | 1 (`doc_bd9131230a06_p002`) | 7 nodes, 6 rels, 4 passages | 11.61s | Correct full answer, exact Cherbourg provenance |
+| Q04 | Ordinary RAG | 1,755 / 2,000 | 1,928 (Δ=173) | 1 (`doc_5ed8eb60733e_p002`) | — | 5.80s | Correct commander (`Maj. Gen. Ira T. Wyche`); omitted 314th link citation |
+| Q04 | GraphRAG | 1,999 / 2,000 | 2,172 (Δ=173) | 1 (`doc_5ed8eb60733e_p002`) | 9 nodes, 6 rels, 4 passages | 17.76s | Correct commander; omitted 314th link citation; global command keywords added noisy relations (e.g., `German -> Hitler`) |
+| Q07 | Ordinary RAG | 1,484 / 2,000 | 1,651 (Δ=167) | 2 (`doc_a93c234a396b_p001`, `p010`) | — | 9.16s | Correct qualified answer; single-document coverage |
+| Q07 | GraphRAG | 1,994 / 2,000 | 2,161 (Δ=167) | 3 (`doc_a93c234a396b_p009`, `p002`, `p001`) | 4 nodes, 3 rels, 5 passages | 9.09s | Factually correct (`No`) with 3 valid citations, but terse; single-document coverage |
+| Q12 | Ordinary RAG | 1,890 / 2,000 | 2,063 (Δ=173) | 5 (`doc_bd9131230a06_p001`–`p006`) | — | 6.99s | Correctly stated shell count is absent; cited all 5 contextual passages |
+| Q12 | GraphRAG | 1,999 / 2,000 | 2,172 (Δ=173) | 1 (`doc_bd9131230a06_p003`) | 13 nodes, 9 rels, 3 passages | 14.03s | Correctly stated shell count is absent; focused single contextual citation |
+
+- **Totals and cost:** `12/12` OpenRouter calls succeeded (`finish_reason=stop`, `0` failed), `19,116` input / `754` output (`19,870` total) tokens, **0.00000000 credits** reported across `12/12` calls (`Nvidia` provider, latency min `0.99s`, median `1.65s`, avg `2.86s`, max `11.15s`), total elapsed `77.73s` (including 10 req/min pacing).
+- **Tokenizer exactness:** Across every question, the delta between local NVIDIA tokenizer `Evidence (JSON):` counts and OpenRouter's served `input_tokens` was identical between Ordinary RAG and GraphRAG to the single token (`164`, `173`, `167`, `173`), confirming exact compatibility with the served model.
+- **Reasoning decision:** The user approved keeping `reasoning` disabled by default for M4 (`reasoning_enabled=false`, 512 output tokens), preserving clean JSON compliance and avoiding the truncation observed earlier when reasoning was enabled.
+- **Command:** `.venv/bin/python -m scripts.check_live_m4`
+
 ## Paid Graph Extraction Model (`deepseek/deepseek-v3.2`)
 
 - **Purpose:** GraphRAG entity and relationship extraction (P16.5). Answering remains on the shared answering model (`AD-018`).

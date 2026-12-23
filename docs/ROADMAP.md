@@ -26,7 +26,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P17 — Graph retrieval | P16 | Hybrid retrieval of entities, relationships, and original passages with inspectable provenance | COMPLETED |
 | P18 — Shared evidence budget | P17 | Shared tokenizer and relevance-ordered selection enforcing the 2,000-token evidence allowance in both methods | COMPLETED |
 | P19 — GraphRAG querying and CLI | P18 | Interactive method selection, common answering pipeline, evidence-token output, and graph inspection | COMPLETED |
-| P20 — GraphRAG integration verification | P19 | Offline and approved live development-question checks covering every M4 requirement | IN_PROGRESS |
+| P20 — GraphRAG integration verification | P19 | Offline and approved live development-question checks covering every M4 requirement | COMPLETED |
 
 ## Part 2 — Implementation Steps
 
@@ -253,10 +253,22 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 - [x] **20.2 — Whole-system offline integration.** Build and reload a temporary graph and run both CLI methods against controlled model responses and development questions. Verify graph construction, Hybrid retrieval, source IDs, shared answer settings, the 2,000-token limit, relationship inspection, repeated questions, and exit. Run all unit and offline integration tests and check that the fixed source and evaluation files remain unchanged.
   - Added `WholeSystemDualMethodIntegrationTests` in `integration_tests/test_graph_querying.py`. Copied two real Normandy documents (`doc_5ed8eb60733e.json`, `doc_bd9131230a06.json`, 11 passages) into a temporary directory, built both the Ordinary RAG FAISS index and LightRAG graph from those exact passages, verified zero-call graph reload, and ran `querying.main()` in both modes (interactive choices `1`/`2` and `--method graph`) on development questions `Q01`, `Q04`, and `Q12` plus a recoverable citation error and `exit`. Verified identical `--model` and `FIXED_ANSWER_INSTRUCTIONS` across both modes, shared NVIDIA tokenizer counts `<= 2,000`, inspectable graph nodes/relationships/supporting passages, and exclusion of all `data/evaluation/expected_answers.json` texts.
   - Full offline regression passed: 232 unit tests (`0.430s`), 15 Ordinary RAG offline integration tests (`0.272s`), and 12 LightRAG/GraphRAG offline integration tests (`2.456s`) — 259/259 passing. Verified via Git that `data/documents/` (matching commit `6941dbc`), `data/passages.json`, `data/vector_index.faiss`, `data/graph/`, and `data/evaluation/` are unchanged.
-- [ ] **20.3 — Live development verification.** Agree on the live verification scenario and request limit, check pricing, balance and free-access limits, and obtain approval before paid experiments. Run both retrieval methods on the same development questions using the saved graph and ordinary index. Verify answer validity, source accuracy, graph relationships, tokenizer counts, timing and cost, and document failures and limitations. Revisit the open reasoning setting with the user before finalizing comparison configuration. Keep the eight held-out evaluation questions for the later comparison.
-- [ ] **20.4 — Milestone review.** Check M4-01 through M4-09 against actual artifacts, test results, and live logs. Record verified or unresolved requirements, remaining quality limitations, and the command for each reproducible workflow. Review all changes before declaring M4 complete.
+- [x] **20.3 — Live development verification.** Agree on the live verification scenario and request limit, check pricing, balance and free-access limits, and obtain approval before paid experiments. Run both retrieval methods on the same development questions using the saved graph and ordinary index. Verify answer validity, source accuracy, graph relationships, tokenizer counts, timing and cost, and document failures and limitations. Revisit the open reasoning setting with the user before finalizing comparison configuration. Keep the eight held-out evaluation questions for the later comparison.
+  - Added `scripts/check_live_m4.py` (with offline unit tests in `tests/test_live_m4_script.py`) enforcing development-only questions (`data/development/questions.json`), a 16-call cap, and 10 req/min pacing.
+  - User ran `.venv/bin/python -m scripts.check_live_m4` on `Q01`, `Q04`, `Q07`, and `Q12` against the persisted Normandy FAISS index and `data/graph/` with `nvidia/nemotron-3.5-super-vl:free` (`reasoning_enabled=false`, `top_k=5`, `chunk_top_k=5`, `token_limit=2000`): `Status: PASS`, `12/12` calls succeeded (`finish_reason=stop`), `19,116` input / `754` output (`19,870` total) tokens, `0.00000000` credits, `77.73s` total elapsed.
+  - All four questions were answered accurately by both methods under `<= 2,000` evidence tokens (`1,484`–`1,999`), with exact single-token agreement between local NVIDIA tokenizer counts and OpenRouter `input_tokens` (deltas `164`, `173`, `167`, `173` identical across modes). Documented limitations (`Q04` omitted 314th link citation in both modes and noisy global command relations in GraphRAG; `Q07` terse `"No"` in GraphRAG and single-document coverage in both modes) in [MODELS.md](MODELS.md). User approved keeping `reasoning` disabled by default for M4. Held-out `data/evaluation/` remained untouched.
+- [x] **20.4 — Milestone review.** Check M4-01 through M4-09 against actual artifacts, test results, and live logs. Record verified or unresolved requirements, remaining quality limitations, and the command for each reproducible workflow. Review all changes before declaring M4 complete.
+  - Verified all M4 requirements (`M4-01` through `M4-09`, `R02`, `R04`, `R05`, `T04`, `G07`) against persisted artifacts (`data/graph/`, `data/tokenizers/nemotron-3.5-super-vl/`), 234 unit + 27 offline integration tests (`261` total), and the live M4 run. Updated [REQUIREMENTS.md](REQUIREMENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [MODELS.md](MODELS.md).
+  - Reproducible workflow commands:
+    - Offline unit tests: `.venv/bin/python -m unittest discover -s tests -v`
+    - Offline Ordinary RAG integration: `.venv/bin/python -m unittest integration_tests.test_vector_index integration_tests.test_indexing_pipeline integration_tests.test_querying integration_tests.test_querying_modules integration_tests.test_system_pipeline -v`
+    - Offline LightRAG/GraphRAG integration: `.venv/bin/python -m unittest integration_tests.test_graph_querying integration_tests.test_lightrag_foundation -v`
+    - Ordinary RAG indexing/reload: `.venv/bin/python -m investigator.indexing`
+    - GraphRAG build/reload/analytics: `.venv/bin/python -m scripts.build_graph`
+    - Interactive dual-method CLI: `.venv/bin/python -m investigator.querying` (or `--method ordinary` / `--method graph`)
+    - Live M4 development comparison: `.venv/bin/python -m scripts.check_live_m4`
 
-**Exit criteria:** Offline and approved live tests verify the complete GraphRAG workflow, both CLI methods, consistent evidence budgeting and answering settings, and every M4 requirement. The formal held-out comparison remains a subsequent milestone.
+**Exit criteria:** Met. Offline and live development checks verify the complete GraphRAG workflow, interactive and CLI method selection, shared 2,000-token evidence budgeting with exact NVIDIA tokenization, common answering settings, and every M4 requirement (`M4-01`–`M4-09`). Formal held-out comparison on the eight evaluation questions remains for M5.
 
 ## Future Tasks
 
@@ -266,4 +278,4 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ## Later Milestones
 
-Ordinary RAG is complete. The approved M4 GraphRAG work is planned in P15–P20. The formal comparison of the two retrieval methods and detailed M5 instructions remain pending.
+Ordinary RAG (M3) and GraphRAG (M4, P15–P20) are complete and verified. The formal comparison of the two retrieval methods on the eight held-out evaluation questions and detailed M5 instructions remain pending.
