@@ -5,7 +5,22 @@ import unittest
 from unittest.mock import patch
 
 from investigator import answering
-from investigator.answering import build_prompt, parse_response
+from investigator.answering import FIXED_ANSWER_INSTRUCTIONS, build_prompt, parse_response
+from investigator.citations import resolve_citations
+from investigator.evidence_budget import (
+    BudgetedEvidence,
+    load_evidence_tokenizer,
+    select_graph_evidence,
+    select_ordinary_evidence,
+    serialize_evidence,
+)
+
+
+def parse_prompt_sections(prompt: str) -> tuple[str, str, str, dict]:
+    """Split a prompt into instructions, question, raw evidence JSON, and parsed evidence."""
+    instructions, rest = prompt.split("\n\nQuestion:\n", 1)
+    question, raw_evidence = rest.split("\n\nEvidence (JSON):\n", 1)
+    return instructions, question, raw_evidence, json.loads(raw_evidence)
 
 
 class BuildPromptTests(unittest.TestCase):
@@ -15,45 +30,47 @@ class BuildPromptTests(unittest.TestCase):
             {
                 "passage_id": "doc_001_p001",
                 "title": "Battle of Cherbourg",
+                "source_url": "https://example.org/cherbourg",
                 "text": 'The VII Corps advanced toward "Cherbourg".',
                 "score": 0.92,
             },
             {
                 "passage_id": "doc_002_p003",
                 "title": "Order of Battle",
+                "source_url": "https://example.org/oob",
                 "text": "Collins commanded VII Corps.\nThe corps was part of First Army.",
                 "score": 0.84,
             },
         ]
 
-    def input_data(self, prompt):
-        return json.loads(prompt.split("Input data (JSON):\n", 1)[1])
-
     def test_includes_original_question(self):
         prompt = build_prompt(self.question, self.passages)
-        self.assertEqual(self.input_data(prompt)["question"], self.question)
+        _, question, _, _ = parse_prompt_sections(prompt)
+        self.assertEqual(question, self.question)
 
     def test_includes_all_passage_texts_and_titles(self):
         self.passages[0]["expected_answer"] = "Evaluation answer must not be included"
         prompt = build_prompt(self.question, self.passages)
-        evidence = self.input_data(prompt)["passages"]
-        self.assertEqual(len(evidence), len(self.passages))
-        self.assertEqual([item["text"] for item in evidence], [item["text"] for item in self.passages])
-        self.assertEqual([item["title"] for item in evidence], [item["title"] for item in self.passages])
+        _, _, _, evidence = parse_prompt_sections(prompt)
+        passages = evidence["passages"]
+        self.assertEqual(len(passages), len(self.passages))
+        self.assertEqual([item["text"] for item in passages], [item["text"] for item in self.passages])
+        self.assertEqual([item["title"] for item in passages], [item["title"] for item in self.passages])
         self.assertNotIn("Evaluation answer must not be included", prompt)
 
     def test_preserves_passage_ids_and_their_associated_text(self):
         prompt = build_prompt(self.question, self.passages)
-        evidence = self.input_data(prompt)["passages"]
+        _, _, _, evidence = parse_prompt_sections(prompt)
         self.assertEqual(
-            [(item["passage_id"], item["text"]) for item in evidence],
+            [(item["passage_id"], item["text"]) for item in evidence["passages"]],
             [(item["passage_id"], item["text"]) for item in self.passages],
         )
 
     def test_instructs_model_to_use_evidence_and_explain_uncertainty(self):
         prompt = build_prompt(self.question, self.passages)
-        instructions = prompt.split("Input data (JSON):\n", 1)[0]
-        self.assertIn("using only the supplied passages as evidence", instructions)
+        instructions, _, _, _ = parse_prompt_sections(prompt)
+        self.assertEqual(instructions, FIXED_ANSWER_INSTRUCTIONS)
+        self.assertIn("using only the supplied evidence", instructions)
         self.assertIn("If information is missing or unclear", instructions)
         self.assertIn("If passages disagree", instructions)
         self.assertIn("Cite only supplied passage IDs", instructions)
@@ -66,7 +83,8 @@ class BuildPromptTests(unittest.TestCase):
 
     def test_handles_empty_passages(self):
         prompt = build_prompt(self.question, [])
-        self.assertEqual(self.input_data(prompt)["passages"], [])
+        _, _, _, evidence = parse_prompt_sections(prompt)
+        self.assertEqual(evidence, {"passages": []})
         self.assertIn("explain that no evidence is available", prompt)
         self.assertIn("Use an empty citation_ids list", prompt)
 
@@ -75,6 +93,60 @@ class BuildPromptTests(unittest.TestCase):
             with self.subTest(question=question):
                 with self.assertRaisesRegex(ValueError, "question must not be empty"):
                     build_prompt(question, self.passages)
+
+    def test_shared_budgeted_evidence_contract_for_ordinary_and_graph_modes(self):
+        tokenizer = load_evidence_tokenizer()
+        ordinary_budgeted = select_ordinary_evidence(self.passages, tokenizer=tokenizer, token_limit=2000)
+        graph_resolved = {
+            "relationships": [{
+                "src_id": "J. Lawton Collins",
+                "tgt_id": "VII Corps",
+                "keywords": "COMMANDS",
+                "description": "Collins commanded VII Corps.",
+                "passage_ids": ["doc_002_p003"],
+            }],
+            "chunks": [{"passage_id": "doc_001_p001"}],
+            "passages": self.passages,
+        }
+        graph_budgeted = select_graph_evidence(graph_resolved, tokenizer=tokenizer, token_limit=2000)
+
+        ordinary_prompt = build_prompt(self.question, ordinary_budgeted)
+        graph_prompt = build_prompt(self.question, graph_budgeted)
+        ord_instr, ord_q, ord_raw, ord_data = parse_prompt_sections(ordinary_prompt)
+        grp_instr, grp_q, grp_raw, grp_data = parse_prompt_sections(graph_prompt)
+
+        self.assertEqual(ord_instr, grp_instr)
+        self.assertEqual(ord_q, self.question)
+        self.assertEqual(grp_q, self.question)
+        self.assertEqual(ord_raw, ordinary_budgeted.serialized_evidence)
+        self.assertEqual(grp_raw, graph_budgeted.serialized_evidence)
+        self.assertEqual(tokenizer.count_tokens(ord_raw), ordinary_budgeted.token_count)
+        self.assertEqual(tokenizer.count_tokens(grp_raw), graph_budgeted.token_count)
+        self.assertNotIn("relationships", ord_data)
+        self.assertEqual(len(grp_data["relationships"]), 1)
+
+        with self.subTest(case="citations_only_validate_against_budgeted_passages"):
+            one_passage_limit = tokenizer.count_tokens(serialize_evidence([self.passages[0]]))
+            tight = select_ordinary_evidence(self.passages, tokenizer=tokenizer, token_limit=one_passage_limit)
+            self.assertEqual([p["passage_id"] for p in tight.passages], ["doc_001_p001"])
+            self.assertEqual(len(resolve_citations(["doc_001_p001"], tight.passages)), 1)
+            with self.assertRaisesRegex(ValueError, "was not retrieved"):
+                resolve_citations(["doc_002_p003"], tight.passages)
+
+        with self.subTest(case="rejects_invalid_budgeted_evidence_usage"):
+            with self.assertRaises(ValueError):
+                build_prompt(self.question, ordinary_budgeted, relationships=[])
+            over_budget = BudgetedEvidence(
+                passages=self.passages,
+                relationships=[],
+                serialized_evidence=ordinary_budgeted.serialized_evidence,
+                token_count=2001,
+                token_limit=2000,
+                tokenizer_name=tokenizer.display_name(),
+                is_estimate=False,
+            )
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                build_prompt(self.question, over_budget)
 
 
 class ParseResponseTests(unittest.TestCase):
@@ -160,9 +232,9 @@ class AnswerQuestionTests(unittest.TestCase):
 
         self.generate.assert_called_once()
         prompt = self.generate.call_args.args[0]
-        input_data = json.loads(prompt.split("Input data (JSON):\n", 1)[1])
-        self.assertEqual(input_data, {
-            "question": self.question,
+        _, question, _, evidence = parse_prompt_sections(prompt)
+        self.assertEqual(question, self.question)
+        self.assertEqual(evidence, {
             "passages": [{
                 "passage_id": "doc_002_p003",
                 "title": "Order of Battle",

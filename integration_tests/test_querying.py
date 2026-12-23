@@ -75,7 +75,9 @@ class QueryingIntegrationTests(unittest.TestCase):
     def fake_openrouter(self, request, **kwargs):
         body = json.loads(request.data)
         prompt = body["messages"][0]["content"]
-        data = json.loads(prompt.split("Input data (JSON):\n", 1)[1])
+        _, rest = prompt.split("\n\nQuestion:\n", 1)
+        question, raw_evidence = rest.split("\n\nEvidence (JSON):\n", 1)
+        data = {"question": question, **json.loads(raw_evidence)}
         self.answer_requests.append((body["model"], data))
         responses = {
             self.supported_question: {"answer": self.supported_answer, "citation_ids": [self.expected_passage_id]},

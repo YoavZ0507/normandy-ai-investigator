@@ -59,7 +59,9 @@ class QueryingModulesIntegrationTests(unittest.TestCase):
         request = json.loads(self.openrouter.call_args.args[0].data)
         self.assertEqual(request["model"], self.model)
         prompt = request["messages"][0]["content"]
-        evidence = json.loads(prompt.split("Input data (JSON):\n", 1)[1])
+        _, rest = prompt.split("\n\nQuestion:\n", 1)
+        prompt_question, raw_evidence = rest.split("\n\nEvidence (JSON):\n", 1)
+        evidence = {"question": prompt_question, **json.loads(raw_evidence)}
         self.assertEqual(evidence, {"question": question, "passages": [{
             "passage_id": "fixture_a_p001",
             "title": self.passages[0]["title"],

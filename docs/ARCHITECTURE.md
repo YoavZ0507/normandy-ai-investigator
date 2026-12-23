@@ -305,14 +305,18 @@ flowchart LR
 - **Decision:** GraphRAG supplies both relevant graph relationships and their original supporting passages to the common answering module. Include relationship descriptions, entity identifiers or names, and mapped stable passage IDs where needed to establish provenance. The original passage text remains the authoritative source for displayed quotations and citation validation.
 - **Rationale:** Graph relationships expose connections across documents and their source passages let the answering model ground its claims in the original evidence. Both methods retain the same answering model and fixed answer instructions.
 - **Constraint:** Graph descriptions, source labels, passage IDs, and original passage text all count toward the shared 2,000-token evidence allowance. The evidence budget must preserve the connection between a selected relationship and its supporting source evidence.
-- **Pending:** Define the shared evidence serialization and implement the selection strategy approved in AD-024.
+- **Implementation:** `serialize_evidence()` in `investigator/evidence_budget.py` serializes approved passage fields (`passage_id`, `title`, `text`) and, when present, normalized graph relationships (`source`, `target`, `keywords`, `description`, `passage_ids`) as `indent=2` JSON, excluding evaluation fields. `investigator/answering.py` uses one shared `FIXED_ANSWER_INSTRUCTIONS` constant for both modes and separates `Question:` from `Evidence (JSON):` so the counted `serialized_evidence` string appears verbatim in the prompt.
+- **Pending:** Wire budgeted evidence and graph provenance inspection into `investigator/querying.py` (P19).
 
 ### AD-024 — Relevance-Ordered Evidence Budget
 
-- **Status:** Approved; detailed relevance ranking remains open.
-- **Decision:** Select evidence by relevance to the question up to a shared 2,000-token limit, measured on the final serialized evidence with the same tokenizer. For GraphRAG, retain relationships together with their supporting original passages and deduplicate repeated passages. Preserve complete original evidence passages when selecting evidence.
-- **Rationale:** Relevance ordering prioritizes useful evidence under the instructor's allowance. Keeping graph relationships and source evidence together preserves traceability and permits citation validation.
-- **Pending:** Define how relevance order is derived from the two retrievers, including ordering of graph relationships and supporting passages and a deterministic tie-breaking policy. Define the evidence representation and handling of items that cannot fit the remaining budget. Verify that question and fixed answer instructions are excluded from evidence-token accounting.
+- **Status:** Approved and implemented (P18.2–P18.4).
+- **Decision:** Select evidence by relevance to the question up to a shared 2,000-token limit, measured on the final serialized evidence (`Evidence (JSON):`, `indent=2`) with the verified NVIDIA Nemotron tokenizer (`AD-022`), keeping the question and fixed instructions outside the allowance.
+  - **Ordinary RAG (`select_ordinary_evidence`):** Order passages by descending cosine `score` with deterministic tie-breaking by ascending `passage_id`; deduplicate by `passage_id`; select complete passages using a **`Skip`** overflow policy (skip non-fitting items and try smaller subsequent items).
+  - **GraphRAG (`select_graph_evidence`):** First traverse LightRAG `relationships` in returned retrieval order, pairing each relationship with its supporting original passages (deduplicated). If a hub relationship references more passages than fit, include fitting supporting passages in order (requiring at least one supporting passage) and trim the relationship's `passage_ids` to only those included in the budget so no out-of-budget ID can be cited. Next, fill remaining budget from LightRAG's direct `chunks` in returned order (deduplicated) using the **`Skip`** policy.
+- **Rationale:** Relevance ordering prioritizes useful evidence under the instructor's allowance, prioritizes GraphRAG's multi-hop relationships while keeping every relationship grounded in at least one original passage, and prevents wasted budget without ever splitting original source passages.
+- **Verification:** `tests/test_evidence_budget.py` and `tests/test_answering.py` verified empty input, exact token boundary, `Skip` overflow, tie-breaking, shared passage deduplication, hub trimming, identical fixed instructions across modes, verbatim serialized evidence accounting, exclusion of `expected_answer`, and citation validation against budgeted passages only. All 240 unit and 15 Ordinary RAG offline integration tests passed.
+- **Pending:** Integrate `select_ordinary_evidence()` and `select_graph_evidence()` into `investigator/querying.py` (P19).
 
 ### AD-025 — GraphRAG Module Boundaries
 
@@ -350,7 +354,7 @@ flowchart LR
 ## Open Questions
 
 1. The paid answering model.
-2. Define the relevance ordering and evidence-selection details under the 2,000-token allowance (AD-024).
+2. Resolved in P18.2–P18.4: approved and implemented relevance ordering, hub trimming, `Skip` overflow policy, and separated `Evidence (JSON):` serialization in `investigator/evidence_budget.py` and `investigator/answering.py` (AD-024).
 3. Should reasoning default to enabled or disabled in the completed system? Ask the user again before finalizing the system configuration. Review answer quality on multi-document and conflicting-evidence questions alongside response latency, token usage, and truncation risk. The current disabled setting is provisional.
 4. Resolved in P16.5: full 110-passage graph built and verified with `deepseek/deepseek-v3.2` (`extraction_output_tokens=6144`, `0.3393` credits).
 5. How much do unsupported or misclassified relationships and duplicate entity names affect GraphRAG retrieval and answer quality compared with Ordinary RAG? The user approved continuing with the current extraction prompts. Revisit whether to add schema validation, stronger source-grounding checks, or alias resolution after observing the impact on the comparison.
