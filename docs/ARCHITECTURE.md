@@ -365,6 +365,13 @@ flowchart LR
 - **Decision:** Run all 16 measured comparison queries (8 evaluation questions x 2 methods) using `nvidia/nemotron-3.5-super-vl:free` (`reasoning=false`, shared `FIXED_ANSWER_INSTRUCTIONS`, 2,000-token evidence budget, verified exact NVIDIA Nemotron tokenizer, no conversation history) while reusing persisted indexes (`data/vector_index.faiss`, `data/graph/`) and explicitly disabling LightRAG's LLM/query cache (`enable_llm_cache=False`, `M5-04`). Separate execution (`scripts/run_comparison.py`, zero access to `expected_answers.json`) from human judgment and Langfuse scoring (`scripts/score_comparison.py`, zero LLM imports/calls), displaying full cited passage texts alongside expected answers so the user enters both required judgments (`M5-06`) before generating the 16-row comparison table and separate indexing table (`M5-07`–`M5-09`).
 - **Rationale:** Disabling LightRAG's LLM cache ensures every GraphRAG run genuinely performs keyword extraction and answer generation. Separating execution from scoring structurally prevents expected-answer leakage into prompts while syncing human judgments cleanly to Langfuse traces and reproducible Markdown tables.
 
+### AD-030 — Human Judgment Rubric and Idempotent Langfuse Score Sync
+
+- **Status:** Approved (M5, P24).
+- **Decision:** Record human judgments in `scripts/score_comparison.py` using two `CATEGORICAL` Langfuse scores per trace: `answer_correctness` (`correct`, `partly correct`, `incorrect`) and `citation_support` (`supported`, `not supported`, `no citations (n/a)`), uploaded idempotently with deterministic `score_id = "<trace_id>:<metric>"` and optional reviewer comments. Persist judgments incrementally to `data/evaluation/comparison_judgments.json` so sessions can pause and resume safely, then render `docs/COMPARISON.md` with one row per `(question, method)` plus a separate indexing table.
+- **Rationale:** Distinguishing `no citations (n/a)` from `not supported` separates genuine citation-faithfulness failures from valid zero-citation missing-information answers (`Q10`, `Q11`) and failed runs (`M5-06`, `M5-08`). Deterministic `score_id` values allow revising and re-syncing judgments without duplicating Langfuse scores.
+- **Verification:** Offline unit tests in `tests/test_score_comparison.py` verified zero LLM/retrieval imports, full cited-text and expected-answer display, pause/resume persistence, idempotent score uploads with `flush()`, and Markdown rendering with failed rows and `N/A` markers.
+
 ## Open Questions
 
 1. The paid answering model.

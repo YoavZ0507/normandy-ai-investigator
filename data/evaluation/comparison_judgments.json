@@ -1,0 +1,167 @@
+{
+  "run_tag": "20261223-140036",
+  "dataset_name": "normandy-evaluation-8",
+  "updated_at": "2026-12-23T16:36:54.270996+00:00",
+  "judgments": {
+    "Q02:ordinary": {
+      "question_id": "Q02",
+      "method": "ordinary",
+      "category": "direct",
+      "trace_id": "3320a00353acfb2cf8719b7911ce7dbf",
+      "answer_correctness": "correct",
+      "citation_support": "supported",
+      "note": "Named all three divisions accurately; cited passage p004 explicitly lists all three.",
+      "judged_at": "2026-12-23T16:36:54.266271+00:00"
+    },
+    "Q02:graph": {
+      "question_id": "Q02",
+      "method": "graph",
+      "category": "direct",
+      "trace_id": "be2aba4887c0f56e4278ae3767e5a17b",
+      "answer_correctness": "partly correct",
+      "citation_support": "not supported",
+      "note": "Missed 59th Division and duplicated 3rd Canadian because retrieval missed p004; p009 does not support three divisions.",
+      "judged_at": "2026-12-23T16:36:54.267250+00:00"
+    },
+    "Q03:ordinary": {
+      "question_id": "Q03",
+      "method": "ordinary",
+      "category": "direct",
+      "trace_id": "bc5cb7998c3804b28d7944466a51d5a8",
+      "answer_correctness": "correct",
+      "citation_support": "supported",
+      "note": "Accurate objective; cited passage p004 states capture Mortain, seize Avranches, and cut off Pattons tankers in Brittany.",
+      "judged_at": "2026-12-23T16:36:54.267534+00:00"
+    },
+    "Q03:graph": {
+      "question_id": "Q03",
+      "method": "graph",
+      "category": "direct",
+      "trace_id": "4da19896b42ce948b5fbae528b08c6af",
+      "answer_correctness": "incorrect",
+      "citation_support": "supported",
+      "note": "Retrieval missed p004 (budget filled by intro p001/p002); wrong vs corpus though faithful to cited p001/p002.",
+      "judged_at": "2026-12-23T16:36:54.267802+00:00"
+    },
+    "Q05:ordinary": {
+      "question_id": "Q05",
+      "method": "ordinary",
+      "category": "multi_document",
+      "trace_id": "fbede88b0b00953c75c5767588773524",
+      "answer_correctness": "correct",
+      "citation_support": "not supported",
+      "note": "Correct chain of command, but p002 never mentions Sainte-Mere-Eglise; retrieval missed doc_89c504b60ae7 (ungrounded bridge).",
+      "judged_at": "2026-12-23T16:36:54.268065+00:00"
+    },
+    "Q05:graph": {
+      "question_id": "Q05",
+      "method": "graph",
+      "category": "multi_document",
+      "trace_id": "6786e76a3e92562a80a444e680312357",
+      "answer_correctness": "partly correct",
+      "citation_support": "supported",
+      "note": "Found 505th PIR/82nd Airborne in doc_89c504b60ae7_p002, but retrieved 101st table (p004) instead of 82nd table (p002); faithful to citations.",
+      "judged_at": "2026-12-23T16:36:54.268366+00:00"
+    },
+    "Q06:ordinary": {
+      "question_id": "Q06",
+      "method": "ordinary",
+      "category": "multi_document",
+      "trace_id": "30fbea7b5fce688418067cb07b2ea3e4",
+      "answer_correctness": "partly correct",
+      "citation_support": "supported",
+      "note": "Identified General Maczek (1/3 commanders); missed First Canadian Army/2nd Corps link in doc_05a0e6031d15_p005; cited p002/p003 support claims.",
+      "judged_at": "2026-12-23T16:36:54.268658+00:00"
+    },
+    "Q06:graph": {
+      "question_id": "Q06",
+      "method": "graph",
+      "category": "multi_document",
+      "trace_id": "346454aa9c462a2a86d51c1e25fb2683",
+      "answer_correctness": "partly correct",
+      "citation_support": "supported",
+      "note": "Identified General Maczek (1/3 commanders); global edges pulled US First Army instead of Canadian Army/Corps; p002 supports Maczek.",
+      "judged_at": "2026-12-23T16:36:54.268890+00:00"
+    },
+    "Q08:ordinary": {
+      "question_id": "Q08",
+      "method": "ordinary",
+      "category": "unclear_conflicting",
+      "trace_id": "37ae8cfe145e9788f18267a80f9e86d3",
+      "answer_correctness": "partly correct",
+      "citation_support": "not supported",
+      "note": "Stated Montgomerys tie-down aim but omitted territorial objectives and Eisenhower controversy explicitly described in cited p008.",
+      "judged_at": "2026-12-23T16:36:54.269140+00:00"
+    },
+    "Q08:graph": {
+      "question_id": "Q08",
+      "method": "graph",
+      "category": "unclear_conflicting",
+      "trace_id": "5111aaeb4bd060b12820be85aa5c51a7",
+      "answer_correctness": "partly correct",
+      "citation_support": "not supported",
+      "note": "One-sided answer: presented Montgomerys disputed claim as settled fact while omitting controversy/Eisenhower criticism in cited p008.",
+      "judged_at": "2026-12-23T16:36:54.269397+00:00"
+    },
+    "Q09:ordinary": {
+      "question_id": "Q09",
+      "method": "ordinary",
+      "category": "unclear_conflicting",
+      "trace_id": "d7306765e8022654e7caecf13ed236de",
+      "answer_correctness": "incorrect",
+      "citation_support": "no citations (n/a)",
+      "note": "Retrieval missed table p005 (retrieved p006/p007 instead), so failed to name Kurt Meyer; correctly avoided guessing.",
+      "judged_at": "2026-12-23T16:36:54.269642+00:00"
+    },
+    "Q09:graph": {
+      "question_id": "Q09",
+      "method": "graph",
+      "category": "unclear_conflicting",
+      "trace_id": "e9cab478a377816e4dc610b8da7ba0b9",
+      "answer_correctness": "correct",
+      "citation_support": "supported",
+      "note": "GraphRAG win: COMMANDS/SUCCEEDED edges located dense table p005 (Fritz Witt puis Kurt Meyer) and rightly noted date is absent.",
+      "judged_at": "2026-12-23T16:36:54.269934+00:00"
+    },
+    "Q10:ordinary": {
+      "question_id": "Q10",
+      "method": "ordinary",
+      "category": "missing",
+      "trace_id": "e88708430da1f81bc8e318a07490e79b",
+      "answer_correctness": "correct",
+      "citation_support": "no citations (n/a)",
+      "note": "Correctly explained fuel consumption is absent from the evidence with zero hallucinations and no spurious citations.",
+      "judged_at": "2026-12-23T16:36:54.270159+00:00"
+    },
+    "Q10:graph": {
+      "question_id": "Q10",
+      "method": "graph",
+      "category": "missing",
+      "trace_id": "de1c18f44ba787eb54f2e27ed299d7f1",
+      "answer_correctness": "correct",
+      "citation_support": "no citations (n/a)",
+      "note": "Correctly explained fuel consumption is absent from the evidence with zero hallucinations and no spurious citations.",
+      "judged_at": "2026-12-23T16:36:54.270511+00:00"
+    },
+    "Q11:ordinary": {
+      "question_id": "Q11",
+      "method": "ordinary",
+      "category": "missing",
+      "trace_id": "f0b1ec1721e655eec91a9e2f0ed6e1d1",
+      "answer_correctness": "correct",
+      "citation_support": "no citations (n/a)",
+      "note": "Correctly noted radios and batteries are mentioned without specifying a model; returned empty citations appropriately.",
+      "judged_at": "2026-12-23T16:36:54.270744+00:00"
+    },
+    "Q11:graph": {
+      "question_id": "Q11",
+      "method": "graph",
+      "category": "missing",
+      "trace_id": "b1f2156a4f7e2238aca89226ef0f29ee",
+      "answer_correctness": "correct",
+      "citation_support": "no citations (n/a)",
+      "note": "Correctly noted radioed artillery fire and battery need without a radio model; returned empty citations appropriately.",
+      "judged_at": "2026-12-23T16:36:54.270994+00:00"
+    }
+  }
+}
