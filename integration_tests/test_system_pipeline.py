@@ -111,12 +111,14 @@ class NormandySystemIntegrationTests(unittest.TestCase):
         questions = [self.questions[question_id] for question_id in CASES]
         with patch("builtins.input", side_effect=[*questions, "exit"]):
             with redirect_stdout(io.StringIO()) as querying_output:
-                self.assertEqual(querying.main([*common_args, "--top-k", "2"]), 0)
+                self.assertEqual(querying.main([*common_args, "--method", "ordinary", "--top-k", "2"]), 0)
 
         output = querying_output.getvalue()
         self.assertNotIn("Query failed", output)
         self.assertIn("Method: Ordinary RAG", output)
         self.assertIn(f"Model: {querying.DEFAULT_MODEL}", output)
+        self.assertIn("Tokenizer:", output)
+        self.assertEqual(output.count("Evidence tokens:"), len(questions))
         self.assertIn("Goodbye.", output)
         self.assertEqual(output.count("Generating answer..."), len(questions))
         self.assertEqual(len(self.embedding_requests), 1 + len(questions))

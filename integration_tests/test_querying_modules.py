@@ -67,11 +67,15 @@ class QueryingModulesIntegrationTests(unittest.TestCase):
             "title": self.passages[0]["title"],
             "text": self.passages[0]["text"],
         }]})
-        self.assertEqual(result, {"answer": answer, "citations": [{
+        self.assertEqual(result["method"], "ordinary")
+        self.assertEqual(result["answer"], answer)
+        self.assertEqual(result["citations"], [{
             "passage_id": "fixture_a_p001",
             "text": self.passages[0]["text"],
             "source_url": self.passages[0]["source_url"],
-        }]})
+        }])
+        self.assertLessEqual(result["token_count"], 2000)
+        self.assertIn("Evidence tokens:", self.output.getvalue())
         displayed = self.output.getvalue()
         self.assertIn(answer, displayed)
         self.assertIn(self.passages[0]["text"], displayed)
@@ -84,7 +88,9 @@ class QueryingModulesIntegrationTests(unittest.TestCase):
         result = querying.query("When was Indigo established?", self.index, self.passages, self.model, top_k=1)
         querying.display_result(result)
 
-        self.assertEqual(result, {"answer": answer, "citations": []})
+        self.assertEqual(result["answer"], answer)
+        self.assertEqual(result["citations"], [])
+        self.assertLessEqual(result["token_count"], 2000)
         self.assertIn("No supporting passages.", self.output.getvalue())
 
     def test_rejects_model_citation_outside_retrieved_evidence(self):

@@ -305,8 +305,8 @@ flowchart LR
 - **Decision:** GraphRAG supplies both relevant graph relationships and their original supporting passages to the common answering module. Include relationship descriptions, entity identifiers or names, and mapped stable passage IDs where needed to establish provenance. The original passage text remains the authoritative source for displayed quotations and citation validation.
 - **Rationale:** Graph relationships expose connections across documents and their source passages let the answering model ground its claims in the original evidence. Both methods retain the same answering model and fixed answer instructions.
 - **Constraint:** Graph descriptions, source labels, passage IDs, and original passage text all count toward the shared 2,000-token evidence allowance. The evidence budget must preserve the connection between a selected relationship and its supporting source evidence.
-- **Implementation:** `serialize_evidence()` in `investigator/evidence_budget.py` serializes approved passage fields (`passage_id`, `title`, `text`) and, when present, normalized graph relationships (`source`, `target`, `keywords`, `description`, `passage_ids`) as `indent=2` JSON, excluding evaluation fields. `investigator/answering.py` uses one shared `FIXED_ANSWER_INSTRUCTIONS` constant for both modes and separates `Question:` from `Evidence (JSON):` so the counted `serialized_evidence` string appears verbatim in the prompt.
-- **Pending:** Wire budgeted evidence and graph provenance inspection into `investigator/querying.py` (P19).
+- **Implementation:** `serialize_evidence()` in `investigator/evidence_budget.py` serializes approved passage fields (`passage_id`, `title`, `text`) and, when present, normalized graph relationships (`source`, `target`, `keywords`, `description`, `passage_ids`) as `indent=2` JSON, excluding evaluation fields. `investigator/answering.py` uses one shared `FIXED_ANSWER_INSTRUCTIONS` constant for both modes and separates `Question:` from `Evidence (JSON):` so the counted `serialized_evidence` string appears verbatim in the prompt. `investigator/querying.py` wires both modes into this shared pipeline and displays graph nodes, relationships, supporting passage IDs, and deduplicated original supporting passages in CLI output (P19).
+- **Pending:** Offline whole-system and live development-question verification (P20).
 
 ### AD-024 — Relevance-Ordered Evidence Budget
 
@@ -316,7 +316,7 @@ flowchart LR
   - **GraphRAG (`select_graph_evidence`):** First traverse LightRAG `relationships` in returned retrieval order, pairing each relationship with its supporting original passages (deduplicated). If a hub relationship references more passages than fit, include fitting supporting passages in order (requiring at least one supporting passage) and trim the relationship's `passage_ids` to only those included in the budget so no out-of-budget ID can be cited. Next, fill remaining budget from LightRAG's direct `chunks` in returned order (deduplicated) using the **`Skip`** policy.
 - **Rationale:** Relevance ordering prioritizes useful evidence under the instructor's allowance, prioritizes GraphRAG's multi-hop relationships while keeping every relationship grounded in at least one original passage, and prevents wasted budget without ever splitting original source passages.
 - **Verification:** `tests/test_evidence_budget.py` and `tests/test_answering.py` verified empty input, exact token boundary, `Skip` overflow, tie-breaking, shared passage deduplication, hub trimming, identical fixed instructions across modes, verbatim serialized evidence accounting, exclusion of `expected_answer`, and citation validation against budgeted passages only. All 240 unit and 15 Ordinary RAG offline integration tests passed.
-- **Pending:** Integrate `select_ordinary_evidence()` and `select_graph_evidence()` into `investigator/querying.py` (P19).
+- **Pending:** Verify both modes end-to-end in offline and live development-question integration tests (P20).
 
 ### AD-025 — GraphRAG Module Boundaries
 
@@ -336,10 +336,11 @@ flowchart LR
 
 ### AD-026 — CLI Retrieval Method Selection
 
-- **Status:** Approved.
-- **Decision:** Offer Ordinary RAG and GraphRAG selection when starting the interactive CLI. Also provide a command-line method argument for automated runs. Keep the selected method for subsequent questions in the session and continue to support exit and recoverable query errors.
+- **Status:** Approved and implemented (P19.1–P19.3).
+- **Decision:** Offer Ordinary RAG and GraphRAG selection when starting the interactive CLI (`select_method()`). Also provide `--method {ordinary,graph}` for automated runs, along with `--graph-dir`, `--chunk-top-k`, `--token-limit`, and optional `--keyword-model` (defaulting to `--model`). Keep the selected method for subsequent questions in the session, validate persisted graph readiness (`validate_ready_graph()`) without rebuilding during querying, display tokenizer identity and evidence-token counts, display inspectable graph nodes/relationships and deduplicated original supporting passages in GraphRAG mode, and continue to support exit and recoverable query errors.
 - **Rationale:** Interactive selection meets the assignment's usability requirement, while an explicit method argument enables controlled and repeatable evaluation.
-- **Pending:** Implement and verify the selection flow, progress output, evidence-token count and tokenizer name, and graph provenance display.
+- **Verification:** Verified in `tests/test_querying.py`, `integration_tests/test_querying.py`, `integration_tests/test_querying_modules.py`, `integration_tests/test_system_pipeline.py`, `--help`, and `validate_ready_graph()` on the persisted Normandy graph (`110` passages).
+- **Pending:** Whole-system GraphRAG offline integration and live development-question verification (P20).
 
 ### AD-027 — LightRAG FAISS Vector Storage
 

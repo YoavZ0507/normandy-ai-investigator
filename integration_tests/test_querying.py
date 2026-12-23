@@ -92,6 +92,7 @@ class QueryingIntegrationTests(unittest.TestCase):
         with patch("builtins.input", side_effect=[*questions, "exit"]):
             with redirect_stdout(io.StringIO()) as output:
                 status = querying.main([
+                    "--method", "ordinary",
                     "--documents-dir", str(self.documents_dir),
                     "--output-dir", str(self.output_dir),
                     "--model", self.model,
@@ -117,6 +118,8 @@ class QueryingIntegrationTests(unittest.TestCase):
                 }])
         self.assertIn("Method: Ordinary RAG", output)
         self.assertIn(f"Model: {self.model}", output)
+        self.assertIn("Tokenizer:", output)
+        self.assertEqual(output.count("Evidence tokens:"), 2)
         self.assertEqual(output.count("Retrieving relevant passages..."), 2)
         self.assertEqual(output.count("Generating answer..."), 2)
         self.assertIn(self.supported_answer, output)
