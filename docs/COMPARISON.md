@@ -51,4 +51,43 @@ Corpus indexing was executed once from the fixed 12-document Normandy collection
 
 ## Comparative Analysis and Failure Modes
 
-_Pending P25 category-level analysis._
+### Category-by-Category Breakdown
+
+1. **Direct Questions (`Q02`, `Q03`) — Ordinary RAG wins (`2/2` correct & supported vs. `0/2` full correct in GraphRAG):**
+   - **What happened:** Ordinary RAG retrieved the exact target passage (`doc_a93c234a396b_p004` for `Q02`, `doc_03cebd2570ab_p004` for `Q03`) directly via vector similarity, answering accurately and citing the exact text in half the time (`4.26s`–`6.38s`).
+   - **Why GraphRAG failed:** High-degree hub entities (`Caen`, `Operation Charnwood`, `Battle Of Mortain`) produced broad introductory and contextual relationships (`Allies -> Operation Charnwood`, `Battle Of Mortain -> August 1944`) that consumed nearly the entire 2,000-token evidence allowance (`1,983/2,000` in `Q02`, `1,994/2,000` in `Q03`) with background passages (`p001`–`p003`, `p009`) before reaching `p004`. In `Q02`, this led the answering model to omit the 59th Division and duplicate the 3rd Canadian Division (`not supported`); in `Q03`, the model faithfully reported that the objective was missing from its supplied passages (`incorrect` against the corpus, though faithful to cited `p001`/`p002`).
+
+2. **Multi-Document Questions (`Q05`, `Q06`) — Neither method achieved a fully grounded two-document answer:**
+   - **`Q05` (contrasting failure modes):** Ordinary RAG returned the correct chain of command from `doc_5ed8eb60733e_p002` (`correct`), **but never retrieved or cited the D-Day timeline document (`doc_89c504b60ae7`)**. Because `p002` never mentions Sainte-Mère-Église, the model bridged the regiment from parametric memory (`not supported`), illustrating why inspecting the full cited text is essential. GraphRAG did the exact inverse: its graph edges (`505th Parachute Infantry Regiment -> Sainte-Mère-Église`) retrieved `doc_89c504b60ae7_p002` and identified the 505th PIR / 82nd Airborne, but cross-document entity aliasing (`82nd Airborne` vs. `82d Airborne Division`; `505th Parachute Infantry Regiment` vs. `505th Parachute Infantry`) broke the link to `doc_5ed8eb60733e_p002`, pulling the 101st Airborne table (`p004`) instead. GraphRAG refused to guess (`partly correct` / `supported`).
+   - **`Q06` (shared 2-hop gap):** Both methods located General Maczek (1st Polish Armored Division) in `doc_e4bcc1951453_p002` (`1/3` commanders, `partly correct` / `supported`) but missed General Crerar (First Canadian Army) and Guy Simonds (2nd Canadian Corps) in `doc_05a0e6031d15_p005`. Because `"Canadian"` does not appear in the question, single-step retrieval in both methods matched the generic terms `"army"`, `"corps"`, and `"chain of command"` to the US order-of-battle tables instead of traversing a second hop from the Polish division to the Canadian corps and army.
+
+3. **Unclear or Conflicting Questions (`Q08`, `Q09`) — Clear GraphRAG win on `Q09`; shared generation failure on `Q08`:**
+   - **`Q09` (strongest GraphRAG advantage):** Ordinary RAG failed completely (`incorrect`) because the single relevant line (`| 12. SS Panzer-Division | Fritz Witt puis Kurt Meyer | Acon |` in `doc_93f09c5ed238_p005`) was buried inside a dense multi-unit German order-of-battle table and used the French connector `"puis"` rather than `"succeeded"`; passage-level embedding dilution caused Top-5 search to retrieve neighboring chunks (`p006`, `p007`) instead. During graph construction, extraction converted that table row into explicit `COMMANDS` and `SUCCEEDED` edges linking `12. SS Panzer-Division`, `Fritz Witt`, and `Kurt Meyer`, allowing GraphRAG to retrieve `p005` directly, name **Kurt Meyer**, and accurately state that the exact date is absent (`correct` / `supported`).
+   - **`Q08` (generation failure, not retrieval):** Both methods retrieved `doc_05a0e6031d15_p008`, which discusses the controversy over Montgomery's intentions and the territorial objectives around Caen. Both answers repeated the claim that the offensives were intended to tie down German armor, but omitted the documented disagreement. Both judgments were `partly correct` / `not supported`. This illustrates that relevant evidence can be retrieved successfully while the answering model still omits important qualifications.
+
+4. **Missing-information questions (`Q10`, `Q11`) — Both methods correctly acknowledged missing information (`2/2` each):**
+   - **`Q10`:** Neither method found a fuel-consumption figure for the Panzer Lehr Division on the first day of Operation Cobra, and both explicitly acknowledged that the information was absent.
+   - **`Q11`:** Both methods identified contextual information about artillery observers using radios and needing batteries, but correctly explained that the radio model was unspecified. Neither method supplied an unsupported citation for the missing fact.
+
+### When Each Method Helps and Where Each Fails
+
+| Dimension | Ordinary RAG | GraphRAG |
+|---|---|---|
+| Direct questions | Found the relevant passages for Q02 and Q03. | Broad graph relationships displaced the relevant passages under the evidence limit. |
+| Multi-document questions | Q05 answer was factually correct but the cited passage did not establish the complete link; Q06 was partial. | Retrieved a useful relationship for Q05 but missed the supporting command table; Q06 was partial. |
+| Unclear or conflicting information | Missed the relevant command-succession table in Q09; omitted the controversy in Q08. | Recovered the command-succession fact in Q09; omitted the same controversy in Q08. |
+| Missing information | Correctly acknowledged the missing facts in Q10 and Q11. | Correctly acknowledged the missing facts in Q10 and Q11. |
+| Operational cost | Faster queries and inexpensive local index construction. | Additional keyword extraction during queries and external entity/relationship extraction during indexing. |
+
+### Four Key Conclusions
+
+1. **Ordinary RAG is the stronger default on this small, focused corpus:** It achieved higher full-answer accuracy (`5/8` vs. `3/8`), ran `2.1x` faster per query (`5.65s` vs. `11.76s`), used `37%` fewer tokens per query (`1,852.5` vs. `2,939.5`), and required `7.11s` / `$0.00` to index compared with `1,480.67s` / `$0.3393` for GraphRAG.
+2. **GraphRAG's real value appears on structured facts buried in dense or cross-lingual text:** On `Q09`, extracting explicit `COMMANDS`/`SUCCEEDED` edges during indexing recovered a fact inside a crowded table (`puis` → `SUCCEEDED`) that passage-level vector search missed completely.
+3. **Under a tight 2,000-token evidence budget, GraphRAG faces two structural bottlenecks:** High-degree hub entities (`Caen`, `Battle Of Mortain`) crowd out specific answer passages (`Q02`, `Q03`), while unmerged entity aliases (`82nd` vs. `82d`) and single-step retrieval block clean multi-document traversal (`Q05`, `Q06`).
+4. **Reading the cited text is mandatory and separates retrieval failures from generation failures:** Inspecting full quotes exposed an ungrounded parametric bridge in `Q05` Ordinary RAG (right answer, unsupported citation) and a shared generation-only failure in `Q08` (right passage retrieved, controversy omitted).
+
+### Future Architectural Improvements
+
+1. **Entity resolution and alias canonicalization at index time (`Q05`):** Normalize and merge variant military unit and commander names (`82d` → `82nd`, `PIR` → `Parachute Infantry Regiment`) before persisting the graph so battle accounts and order-of-battle tables link to the same canonical node.
+2. **Query-focused reranking with hub dampening (`Q02`, `Q03`):** Combine candidate passages from vector and graph retrieval and rerank them against the question—penalizing high-degree generic hub edges (analogous to IDF weighting)—before filling the 2,000-token evidence budget.
+3. **Iterative multi-hop retrieval and groundedness verification (`Q05`, `Q06`, `Q08`):** Use two-step query decomposition so intermediate entities discovered in hop 1 (`1st Polish Armored Division` → `2nd Canadian Corps`) trigger a targeted second retrieval hop, and pair answering with a faithfulness check or controlled reasoning budget to preserve explicit historical controversies and block ungrounded claims.

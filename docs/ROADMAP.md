@@ -31,7 +31,7 @@ Requirement IDs refer to the assignment milestones. File names and the division 
 | P22 — End-to-end Langfuse tracing and measurement instrumentation | P21 | Hierarchical Langfuse traces (retrieval with passed passages, keyword/answering generations), per-query latency/tokens/cost, and failure capture verified offline | COMPLETED |
 | P23 — Measured 8-question comparison run | P22 | All 16 measured runs (8 evaluation questions x 2 methods) executed under identical settings with caches disabled, traced in Langfuse, and saved with separate indexing metrics | COMPLETED |
 | P24 — Manual judgment workflow, Langfuse scoring, and comparison table | P23 | Human correctness and citation-support judgments recorded against expected answers, synced as Langfuse scores, and rendered as a 16-row table plus separate indexing table | COMPLETED |
-| P25 — Failure analysis, M5 review, and submission readiness | P24 | Category-level comparison conclusions, full M1–M5 verification, secret/corpus hygiene checks, and personal demonstration notes | NOT_STARTED |
+| P25 — Failure analysis, M5 review, and submission readiness | P24 | Category-level comparison conclusions, full M1–M5 verification, secret/corpus hygiene checks, and personal demonstration notes | COMPLETED |
 
 ## Part 2 — Implementation Steps
 
@@ -318,10 +318,14 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ### P25 — Failure Analysis, M5 Review, and Submission Readiness (R08, R09, M1-09–M1-11, G03, G08–G10, B04)
 
-- [ ] **25.1 — Comparative analysis and conclusions.** Document in `docs/COMPARISON.md` when Ordinary RAG helps, when GraphRAG helps, and where each fails across all four question categories (direct, multi-document, unclear/conflicting, missing), grounded in the measured table and Langfuse traces.
-- [ ] **25.2 — Final M5 review and submission checklist.** Run all offline unit and integration tests, verify fixed corpus (`6941dbc`) and zero secrets in code/Git/logs, update `docs/REQUIREMENTS.md` and `docs/ROADMAP.md`, confirm private GitHub repo + `dk8827` collaborator invite, and prepare concise demonstration notes for the user's personal voice recording.
+- [x] **25.1 — Comparative analysis and conclusions.** Document in `docs/COMPARISON.md` when Ordinary RAG helps, when GraphRAG helps, and where each fails across all four question categories (direct, multi-document, unclear/conflicting, missing), grounded in the measured table and Langfuse traces.
+  - Completed `## Comparative Analysis and Failure Modes` in `docs/COMPARISON.md` with category-by-category analysis (`Q02`–`Q11`), a side-by-side strengths/failures/cost summary table, four key conclusions, and three architectural improvements for future work.
+- [x] **25.2 — Final M5 review and submission checklist.** Run all offline unit and integration tests, verify fixed corpus (`6941dbc`) and zero secrets in code/Git/logs, update `docs/REQUIREMENTS.md` and `docs/ROADMAP.md`, confirm private GitHub repo + `dk8827` collaborator invite, and prepare concise demonstration notes for the user's personal voice recording.
+  - Full offline regression passed: `250/250` unit tests (`0.540s`), `15/15` Ordinary RAG offline integration tests (`0.280s`), and `13/13` LightRAG/GraphRAG offline integration tests (`2.463s`) — **`278/278` passing**.
+  - Verified fixed 12-document corpus unchanged against commit `6941dbc` (`git diff 6941dbc -- data/documents/` empty), verified `.env` and `docs/REQUIREMENTS.md` remain untracked by Git, and confirmed zero API secret matches across tracked and workspace files.
+  - Updated `docs/REQUIREMENTS.md` and `docs/ROADMAP.md` (`P1`–`P25` all `COMPLETED`), and delivered submission checklist and personal video talking points to the user (user-owned actions: confirm private GitHub repo + `dk8827` invite, check Moodle deadline, and record personal voice video).
 
-**Exit criteria:** All M1–M5 requirements verified, full offline test suite passes, repository and secrets hygiene confirmed, and personal recording checklist ready.
+**Exit criteria:** Met. All technical M1–M5 requirements verified, all 278 offline tests pass, fixed corpus and secrets hygiene confirmed, and personal recording notes delivered.
 
 ## Future Tasks
 
@@ -331,4 +335,4 @@ Each step depends on the preceding step. Mark a step complete after verifying an
 
 ## Later Milestones
 
-Ordinary RAG (M3) and GraphRAG (M4, P15–P20) are complete and verified. Milestone 5 formal comparison and Langfuse evaluation are planned in P21–P25.
+All Exercise 1 milestones (M1–M5, P1–P25) are complete and verified. Remaining submission steps (private repo / `dk8827` invite verification, Moodle deadline check, and personal voice video recording) are performed by the user.
